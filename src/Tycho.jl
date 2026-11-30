@@ -15,6 +15,10 @@ Milestone M2: background maps ([`background`](@ref)), matched-filter detection (
 PSF fitting with position covariances ([`fit_psf`](@ref): Gaussian, elliptical Gaussian, Moffat)
 and trailed-source fitting ([`fit_trail`](@ref)).
 
+Milestone M3: gnomonic projection ([`tangent`](@ref)), FITS input (extension, [`readfits`](@ref))
+and header metadata ([`frame_info`](@ref)), matching to Gaia with an affine plate
+([`match_gaia`](@ref)) and reference-star selection ([`select_reference`](@ref)).
+
 Not affiliated with the Tycho Tracker software.
 """
 module Tycho
@@ -33,6 +37,10 @@ export propagate, propagate_astrometry, covariance, poscov, julian_epoch, nparam
 export observed_place, astrometric_place
 export robust_stats, Background, background, Detection, detect
 export PSFFit, TrailFit, fit_psf, fit_trail, measure, subtract_psf, levmar
+export tangent, untangent, readfits, header_value, frame_pointing, frame_scale, frame_time, frame_site,
+       frame_gain, frame_saturation, frame_info
+export PlateMatch, match_gaia, nmatch, select_reference, field_radius,
+       pixel_to_tangent, tangent_to_pixel, pixel_to_sky, sky_to_pixel
 
 include("constants.jl")
 include("time.jl")
@@ -42,5 +50,8 @@ include("places.jl")
 include("image.jl")
 include("lm.jl")
 include("psf.jl")
+include("tangent.jl")
+include("header.jl")
+include("match.jl")
 
 end

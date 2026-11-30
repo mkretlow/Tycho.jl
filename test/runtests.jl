@@ -30,9 +30,9 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         C = covariance(s)
         @test issymmetric(C) && isposdef(C)
         @test C[1, 1] ≈ 0.02^2 && C[3, 5] ≈ 0.2 * 0.04 * 0.03
-        μr = s.radial_velocity * s.parallax / T.AV
-        @test C[1, 6] ≈ C[1, 3] * μr / s.parallax
-        @test C[6, 6] ≈ (μr / s.parallax)^2 * C[3, 3] + (s.parallax * 0.2 / T.AV)^2
+        pmr = s.radial_velocity * s.parallax / T.AV
+        @test C[1, 6] ≈ C[1, 3] * pmr / s.parallax
+        @test C[6, 6] ≈ (pmr / s.parallax)^2 * C[3, 3] + (s.parallax * 0.2 / T.AV)^2
         C2 = covariance(barnard(rv=NaN))
         @test all(iszero, C2[:, 6])
         Cp = covariance(twop(); pm_prior=5.0)
@@ -51,8 +51,8 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
             a = propagate_astrometry(s, ep; observer=:barycenter)
             r = ERFA.pmsafe(deg2rad(s.ra), deg2rad(s.dec), s.pmra * T.MAS / cosd(s.dec), s.pmdec * T.MAS,
                             s.parallax / 1000, 0.0, T.JD2000, 16 * 365.25, T.JD2000, (ep - 2000) * 365.25)
-            dα, dδ = masdiff((ra=rad2deg(r[1]), dec=rad2deg(r[2])), a, a.dec)
-            @test abs(dα) < 1e-5 && abs(dδ) < 1e-5
+            dra, ddec = masdiff((ra=rad2deg(r[1]), dec=rad2deg(r[2])), a, a.dec)
+            @test abs(dra) < 1e-5 && abs(ddec) < 1e-5
             @test a.parallax ≈ r[5] * 1000 rtol = 1e-6   # ERFA starpm: light-time terms, < 1e-3 mas
             @test a.pmdec ≈ rad2deg(r[4]) * 3.6e6 rtol = 1e-9
         end
@@ -246,6 +246,165 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         A = [ones(20) xs]
         @test sol.p ≈ A \ ys rtol = 1e-6
         @test sol.cov ≈ inv(A' * A) * 0.01 rtol = 1e-4
+    end
+
+    @testset "tangent plane" begin
+        xi, eta = tangent(10.5, 20.3, 10.0, 20.0)
+        @test all(untangent(xi, eta, 10.0, 20.0) .≈ (10.5, 20.3))
+        @test all(abs.(tangent(10.0, 20.0, 10.0, 20.0)) .< 1e-9)
+        @test xi > 0 && eta > 0                        # east and north positive
+        @test untangent(-100.0, 50.0, 0.0, 0.0)[1] > 359.9   # ra wraps into [0, 360)
+        @test_throws DomainError tangent(190.0, 0.0, 0.0, 0.0)
+        # covariance projection: Jacobian against finite differences
+        p = propagate(barnard(), 2020.0; observer=:barycenter)
+        ra0, dec0 = p.ra - 0.8, p.dec + 0.5
+        J = T._tangent_jacobian(p.ra, p.dec, ra0, dec0)
+        h = 1e-3                                      # arcsec
+        dra = h / 3600 / cosd(p.dec)
+        Jn = hcat(collect(tangent(p.ra + dra, p.dec, ra0, dec0) .- tangent(p.ra - dra, p.dec, ra0, dec0)) ./ 2h,
+                  collect(tangent(p.ra, p.dec + h / 3600, ra0, dec0) .- tangent(p.ra, p.dec - h / 3600, ra0, dec0)) ./ 2h)
+        @test J ≈ Jn rtol = 1e-6
+        tp = tangent(p, ra0, dec0)
+        @test tp.cov ≈ J * poscov(p) * J' ./ 1e6
+        @test maximum(abs.(T._tangent_jacobian(p.ra, p.dec, p.ra, p.dec) - I)) < 1e-12
+    end
+
+    @testset "FITS headers" begin
+        h = Dict{String,Any}("RA" => 23.2205071830813, "DEC" => 29.8228481293323, "OBJCTRA" => "01 33 06",
+            "OBJCTDEC" => "+29 48 55", "XPIXSZ" => 7.52, "FOCALLEN" => 3250.0, "EXPTIME" => 180.0,
+            "DATE-OBS" => "2026-10-12T21:17:34.3815028", "MJD-AVG" => 61325.8882599538,
+            "DATE-AVG" => "2026-10-12T21:19:05.6603749", "SITELAT" => 51.1345825195312,
+            "SITELONG" => 14.9494171142578, "SITEELEV" => 211.0, "GAIN" => 26, "EGAIN" => 1.0,
+            "FILTER" => "Klarglas", "NAXIS1" => 4788, "NAXIS2" => 3194)
+        @test all(frame_pointing(h) .≈ (23.2205071830813, 29.8228481293323))
+        @test frame_scale(h) ≈ 206.264806 * 7.52 / 3250
+        @test frame_time(h) == (DateTime(2026, 10, 12, 21, 19, 5, 660), :date_avg)
+        @test frame_gain(h) == 1.0 && frame_gain(h; key="GAIN") == 26.0
+        @test frame_saturation(h) === nothing
+        s = frame_site(h)
+        @test s.lon ≈ 14.9494171142578 && s.lat ≈ 51.1345825195312 && s.height == 211.0
+        fi = frame_info(h)
+        @test fi.nx == 4788 && fi.filter == "Klarglas" && fi.exptime == 180.0
+        # fallbacks
+        delete!(h, "DATE-AVG")
+        @test frame_time(h)[2] == :mjd_avg
+        @test abs(frame_time(h)[1] - DateTime(2026, 10, 12, 21, 19, 5, 660)) <= Millisecond(1)
+        delete!(h, "MJD-AVG")
+        @test frame_time(h) == (DateTime(2026, 10, 12, 21, 17, 34, 382) + Millisecond(90_000), :date_obs_half_exptime)
+        delete!(h, "RA")
+        p = frame_pointing(h)
+        @test p[1] ≈ 15 * (1 + 33 / 60 + 6 / 3600) && p[2] ≈ 29 + 48 / 60 + 55 / 3600
+        @test frame_pointing(Dict("OBJCTRA" => "01 33 06", "OBJCTDEC" => "-00 30 00"))[2] ≈ -0.5
+        w = Dict{String,Any}("CTYPE1" => "RA---TAN", "CRVAL1" => -10.0, "CRVAL2" => 5.0, "CD1_1" => -1e-4,
+            "CD1_2" => 0.0, "CD2_1" => 0.0, "CD2_2" => 1e-4)
+        @test frame_pointing(w) == (350.0, 5.0) && frame_scale(w) ≈ 0.36
+        @test frame_time(Dict("DATE-OBS" => "1999-03-01", "TIME-OBS" => "12:00:00", "EXPTIME" => 10)) ==
+              (DateTime(1999, 3, 1, 12, 0, 5), :date_obs_half_exptime)
+        @test frame_time(Dict("DATE-OBS" => "2020-01-01T00:00:00")) === nothing     # no exposure time
+        @test frame_site(Dict("SITELAT" => "+51 08 04.5", "SITELONG" => "014 56 58")).lat ≈ 51 + 8 / 60 + 4.5 / 3600
+        @test frame_scale(Dict{String,Any}()) === nothing && frame_pointing(Dict{String,Any}()) === nothing
+    end
+
+    @testset "FITS file (FITSIO extension)" begin
+        @test_throws ErrorException readfits("nonexistent.fits")   # before `using FITSIO`
+        @eval using FITSIO
+        file = joinpath(mktempdir(), "t.fits")
+        img = Float32.(reshape(1:12, 4, 3))
+        FITS(file, "w") do f
+            write(f, img; header=FITSHeader(["RA", "DEC"], [12.5, -3.25], ["", ""]))
+        end
+        a, h = readfits(file)
+        @test a == Float64.(img) && size(a) == (4, 3)
+        @test frame_pointing(h) == (12.5, -3.25)
+    end
+
+    @testset "matching to Gaia" begin
+        stars = read_catalog(joinpath(@__DIR__, "data", "gaia_alma_field.tsv"))
+        pos = propagate(stars, DateTime(2026, 10, 12, 21, 19, 5); observer=:geocenter)
+        ra0, dec0 = 23.2205, 29.8228                  # "header pointing", off the true centre
+        nx, ny = 2400, 1600
+        function field(scale, θ, flip; seed=1, noise=0.05, keep=0.85, nspur=10, centre=(25.0, -40.0))
+            rng = MersenneTwister(seed)
+            L = scale .* [cosd(θ) -sind(θ); sind(θ) cosd(θ)] * [(flip ? -1.0 : 1.0) 0.0; 0.0 1.0]
+            A = [L collect(centre)]                   # true plate, pixel origin at the image centre
+            dets = NamedTuple{(:x, :y, :flux),NTuple{3,Float64}}[]
+            truth = Int[]
+            for (j, p) in enumerate(pos)
+                q = tangent(p.ra, p.dec, ra0, dec0)
+                u = L \ (collect(q) .- centre)
+                x, y = u[1] + nx / 2, u[2] + ny / 2
+                (1 <= x <= nx && 1 <= y <= ny) || continue
+                rand(rng) < keep || continue
+                push!(dets, (x=x + noise * randn(rng), y=y + noise * randn(rng), flux=10^(-0.4 * (p.phot_g_mean_mag - 20))))
+                push!(truth, j)
+            end
+            for _ in 1:nspur
+                push!(dets, (x=nx * rand(rng), y=ny * rand(rng), flux=10^(-0.4 * (12 + 4rand(rng) - 20))))
+                push!(truth, 0)
+            end
+            p = randperm(rng, length(dets))
+            dets[p], truth[p], A
+        end
+        # maximum position difference (pixels) between the fitted and the true plate over the image
+        function platediff(m, A)
+            d = 0.0
+            for x in range(1, nx; length=9), y in range(1, ny; length=7)
+                t = A * [x - nx / 2, y - ny / 2, 1]
+                d = max(d, hypot((pixel_to_tangent(m, x, y) .- Tuple(t))...) / m.scale)
+            end
+            d
+        end
+        for (scale, θ, flip) in ((0.4778, 0.0, false), (0.4778, 37.3, true), (0.31, 201.0, false), (1.2, 290.0, true))
+            dets, truth, A = field(scale, θ, flip)
+            m = match_gaia(dets, pos, ra0, dec0)
+            @test m.method == :triangles
+            @test m.flipped == flip
+            @test m.scale ≈ scale rtol = 1e-4
+            @test mod(m.rotation - θ + 180, 360) - 180 ≈ 0 atol = 0.01
+            @test all(truth[i] == j for (i, j) in m.pairs)              # no false pairs
+            @test nmatch(m) == count(>(0), truth)                      # all true pairs
+            @test platediff(m, A) < 0.15                              # noise 0.05 px, 14–135 stars
+            @test m.rms ≈ 0.05 * scale rtol = 0.3
+            d0, _, A0 = field(scale, θ, flip; noise=0.0)
+            @test platediff(match_gaia(d0, pos, ra0, dec0), A0) < 1e-6    # exact without noise
+            # round trips
+            x, y = 123.4, 987.6
+            @test all(tangent_to_pixel(m, pixel_to_tangent(m, x, y)...) .≈ (x, y))
+            @test all(sky_to_pixel(m, pixel_to_sky(m, x, y)...) .≈ (x, y))
+        end
+        # known scale: voting, and a scale constraint for triangles
+        dets, truth, A = field(0.4778, 123.0, true; seed=2)
+        mv = match_gaia(dets, pos, ra0, dec0; scale=0.477, method=:vote)
+        @test mv.method == :vote && platediff(mv, A) < 0.15 && all(truth[i] == j for (i, j) in mv.pairs)
+        mt = match_gaia(dets, pos, ra0, dec0; scale=0.477, method=:triangles)
+        @test platediff(mt, A) < 0.15
+        @test_throws ErrorException match_gaia(dets, pos, ra0, dec0; scale=0.9, scale_tol=0.05, method=:triangles)
+        @test_throws ArgumentError match_gaia(dets, pos, ra0, dec0; method=:vote)
+        # sparse field: few stars, many spurious sources
+        dets, truth, A = field(0.4778, 75.0, false; seed=3, keep=0.4, nspur=40)
+        m = match_gaia(dets, pos, ra0, dec0; scale=0.4778)
+        @test platediff(m, A) < 0.15 && all(truth[i] == j for (i, j) in m.pairs)
+        # plain (x, y) tuples, brightest first
+        dets, truth, A = field(0.4778, 10.0, false; seed=4, nspur=0)
+        o = sortperm([d.flux for d in dets]; rev=true)
+        m = match_gaia([(d.x, d.y) for d in dets[o]], pos, ra0, dec0)
+        @test platediff(m, A) < 0.15
+        @test field_radius(nx, ny, 0.4778) ≈ hypot(nx, ny) / 2 * 0.4778 * 1.2 / 3600
+
+        # reference selection
+        dets, truth, A = field(0.4778, 0.0, false; seed=5, keep=1.0, nspur=0)
+        m = match_gaia(dets, pos, ra0, dec0)
+        refs = select_reference(m, dets, pos; fwhm=4.0)
+        @test 0 < length(refs) < nmatch(m)
+        for k in refs
+            i, j = m.pairs[k]
+            @test pos[j].nparams >= 5 && pos[j].ruwe < 1.4
+            @test all(l == i || hypot(dets[l].x - dets[i].x, dets[l].y - dets[i].y) > 12 for l in eachindex(dets))
+        end
+        @test length(select_reference(m, dets, pos; fwhm=4.0, min_params=2)) >= length(refs)
+        @test length(select_reference(m, dets, pos; fwhm=20.0)) < length(refs)
+        flagged = [merge(d, (saturated=true,)) for d in dets]
+        @test isempty(select_reference(m, flagged, pos; fwhm=4.0))
     end
 
     if get(ENV, "TYCHO_NETWORK_TESTS", "false") == "true"

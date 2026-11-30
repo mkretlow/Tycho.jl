@@ -199,7 +199,7 @@ function _fit(img, m::Symbol, q0, x, y, rx, ry; bkg, gain, rms, saturation, over
     χr = sol.chi2 / dof
     C = scale_errors && χr > 1 ? sol.cov .* χr : sol.cov
     p = sol.p
-    status = !all(isfinite, p) || !all(isfinite, diag(C)) ? :failed :
+    status = !all(isfinite, p) || !all(isfinite, diag(C)) || any(<(0), diag(C)) ? :failed :
              hypot(p[1] - x, p[2] - y) > max(rx, ry) / 2 ? :failed :
              sol.converged ? :ok : :maxiter
     (; p, C), status, B.sat, n, χr
@@ -248,7 +248,7 @@ function fit_psf(img::AbstractMatrix, x::Real, y::Real; model::Symbol=:gaussian,
         params[4], params[5] = exp(p[4]), 1 + exp(p[5])
         fw = 2params[4] * sqrt(2^(1 / params[5]) - 1)
     end
-    PSFFit(p[1], p[2], C[1, 1], C[1, 2], C[2, 2], p[3], sqrt(C[3, 3]), p[end], fw, model, params, χr, n, sat, status)
+    PSFFit(p[1], p[2], C[1, 1], C[1, 2], C[2, 2], p[3], _sqrtvar(C[3, 3]), p[end], fw, model, params, χr, n, sat, status)
 end
 
 """
@@ -275,9 +275,13 @@ function fit_trail(img::AbstractMatrix, x::Real, y::Real; length::Real, angle::R
     p, C = sol.p, sol.C
     L = exp(p[5])
     θ = rad2deg(mod(p[6], π))                       # a segment has no direction: angle in [0°, 180°)
-    TrailFit(p[1], p[2], C[1, 1], C[1, 2], C[2, 2], L, L * sqrt(C[5, 5]), θ, rad2deg(sqrt(C[6, 6])),
-             p[3], sqrt(C[3, 3]), p[end], FWHM_GAUSS * exp(p[4]), χr, n, sat, status)
+    TrailFit(p[1], p[2], C[1, 1], C[1, 2], C[2, 2], L, L * _sqrtvar(C[5, 5]), θ, rad2deg(_sqrtvar(C[6, 6])),
+             p[3], _sqrtvar(C[3, 3]), p[end], FWHM_GAUSS * exp(p[4]), χr, n, sat, status)
 end
+
+"""Standard deviation from a variance; NaN for a negative variance (ill-conditioned fit, status
+`:failed`)."""
+_sqrtvar(v) = v >= 0 ? sqrt(v) : NaN
 
 """Internal (log-width) parameter vector of a PSF fit, for re-rendering the model."""
 function _internal_params(f::PSFFit)
