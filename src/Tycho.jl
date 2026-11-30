@@ -24,6 +24,9 @@ error floor, polynomial models with radial, magnitude, colour and DCR terms, out
 and BIC model selection ([`fit_plate`](@ref)); target positions with ADES uncertainties
 ([`solve_target`](@ref)).
 
+Milestone M5: ADES records ([`ades_record`](@ref)) and ADES PSV / XML / MPC 80-column files
+through the ADES.jl extension ([`write_astrometry`](@ref)).
+
 Not affiliated with the Tycho Tracker software.
 """
 module Tycho
@@ -47,6 +50,7 @@ export tangent, untangent, readfits, header_value, frame_pointing, frame_scale, 
 export PlateMatch, match_gaia, nmatch, select_reference, field_radius,
        pixel_to_tangent, tangent_to_pixel, pixel_to_sky, sky_to_pixel
 export PlateSolution, fit_plate, solve_target, plate_residuals, SOLAR_BP_RP
+export AstrometryRecord, ades_record, ades_data, write_astrometry
 
 include("constants.jl")
 include("time.jl")
@@ -60,5 +64,6 @@ include("tangent.jl")
 include("header.jl")
 include("match.jl")
 include("plate.jl")
+include("ades.jl")
 
 end

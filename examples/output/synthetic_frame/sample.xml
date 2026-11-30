@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ades version="2022">
+  <obsBlock>
+    <obsContext>
+      <observatory>
+        <mpcCode>XXX</mpcCode>
+      </observatory>
+      <submitter>
+        <name>Tycho.jl example</name>
+      </submitter>
+      <measurers>
+        <name>Tycho.jl example</name>
+      </measurers>
+      <telescope>
+        <design>Reflector</design>
+        <aperture>0.40</aperture>
+        <detector>CMO</detector>
+      </telescope>
+      <comment>
+        <line>Synthetic frame from examples/synthetic_frame.jl; not real data.</line>
+      </comment>
+    </obsContext>
+    <obsData>
+      <optical>
+        <provID>2026 XA1</provID>
+        <mode>CMO</mode>
+        <stn>XXX</stn>
+        <obsTime>2026-10-12T21:19:05.00Z</obsTime>
+        <rmsTime>0.500</rmsTime>
+        <ra>23.1500279</ra>
+        <dec>+29.8588959</dec>
+        <rmsRA>0.021</rmsRA>
+        <rmsDec>0.018</rmsDec>
+        <rmsCorr>-0.084</rmsCorr>
+        <astCat>Gaia3</astCat>
+        <mag>15.49</mag>
+        <band>G</band>
+        <photCat>Gaia3</photCat>
+        <exp>180.0</exp>
+        <rmsFit>0.020</rmsFit>
+        <nStars>50</nStars>
+      </optical>
+    </obsData>
+  </obsBlock>
+</ades>
+

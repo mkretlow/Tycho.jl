@@ -18,6 +18,8 @@ Run it from the package root with `julia --project=examples examples/synthetic_f
 The triangle matching finds the plate without a scale; BIC selects the linear model plus the
 radial term and recovers the distortion coefficient; the hot pixels are rejected at detection.
 The target position is within about 1σ of the truth, and the trail fit recovers the magnitude.
+The record is written with [`ades_record`](@ref) and [`write_astrometry`](@ref) as ADES PSV, XML
+and MPC 80-column files.
 
 ![frame](../assets/figures/synthetic_frame/frame.png)
 

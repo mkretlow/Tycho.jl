@@ -567,6 +567,48 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         @test 1.5 < mean(d2) < 2.6                       # χ²(2): mean 2
     end
 
+    @testset "ADES output" begin
+        tgt = (ra=23.27874432, dec=29.81649812, rmsRA=0.0153, rmsDec=0.0148, rmsCorr=-0.00012)
+        t = DateTime(2026, 10, 12, 20, 27, 21, 635)
+        r = ades_record(tgt, t; permID="390", stn="XXX", mode="CMO", mag=14.03, exp=180.0, rmsTime=5.0,
+                        remarks="test")
+        @test r[:obsTime] == "2026-10-12T20:27:21.64Z"          # rounded
+        @test r[:ra] == "23.2787443" && r[:dec] == "+29.8164981"         # 7 decimals for σ ≈ 0.015″
+        @test r[:rmsRA] == "0.015" && r[:rmsDec] == "0.015" && r[:rmsCorr] == "0.000"
+        @test r[:astCat] == "Gaia3" && r[:band] == "G" && r[:photCat] == "Gaia3" && r[:mag] == "14.03"
+        @test r[:rmsTime] == "5.0" && r[:exp] == "180.0" && !haskey(r, :rmsFit)
+        @test first.(r.fields)[1:3] == [:permID, :mode, :stn]
+        @test ades_record(tgt, t; trkSub="T1", stn="XXX", time_digits=0)[:obsTime] == "2026-10-12T20:27:22Z"
+        @test ades_record(tgt, DateTime(2026, 12, 31, 23, 59, 59, 996); trkSub="T1", stn="XXX")[:obsTime] ==
+              "2027-01-01T00:00:00.00Z"                                   # rounding carries over
+        @test ades_record(tgt, t; trkSub="T1", stn="XXX", time_digits=4)[:obsTime] == "2026-10-12T20:27:21.6350Z"
+        @test ades_record((; tgt..., rmsRA=0.5, rmsDec=0.5), t; trkSub="T1", stn="XXX")[:ra] == "23.27874"
+        @test ades_record((; tgt..., dec=-0.5), t; trkSub="T1", stn="XXX", radec_digits=6)[:dec] == "-0.500000"
+        @test_throws ArgumentError ades_record(tgt, t; stn="XXX")
+        @test T._deg_digits(0.015) == 7 && T._deg_digits(0.002) == 8 && T._deg_digits(NaN) == 7
+        ctx = ["observatory" => ["mpcCode" => "XXX"], "submitter" => ["name" => "A. Observer"],
+               "measurers" => ["name" => "A. Observer"],
+               "telescope" => ["design" => "Reflector", "aperture" => "0.41", "detector" => "CMO"]]
+        @test_throws ErrorException write_astrometry("x.psv", [r]; context=ctx)   # before `using ADES`
+        @eval using ADES
+        d = ades_data([r, ades_record(tgt, t + Minute(3); permID="390", stn="XXX", mode="CMO")]; context=ctx)
+        @test isempty(ADES.validate(d)) && length(ADES.observations(d)) == 2
+        dir = mktempdir()
+        for f in ("a.psv", "a.xml", "a.obs")
+            @test isempty(write_astrometry(joinpath(dir, f), [r]; context=ctx))
+        end
+        back = ADES.observations(ADES.read_ades(joinpath(dir, "a.psv")))
+        @test only(back).ra == 23.2787443 && only(back).rmsCorr == 0.0 && ADES.rawvalue(only(back), :dec) == "+29.8164981"
+        @test only(ADES.observations(ADES.read_ades(joinpath(dir, "a.xml")))).permID == "390"
+        line = last(readlines(joinpath(dir, "a.obs")))
+        @test length(line) == 80 && startswith(line, "00390") && endswith(line, "XXX")
+        @test_throws ArgumentError write_astrometry(joinpath(dir, "a.dat"), [r]; context=ctx)
+        # missing context entries are reported, the file is still written
+        probs = @test_logs (:warn,) match_mode=:any write_astrometry(joinpath(dir, "b.psv"), [r];
+                                                                   context=["observatory" => ["mpcCode" => "XXX"]])
+        @test !isempty(probs) && isfile(joinpath(dir, "b.psv"))
+    end
+
     if get(ENV, "TYCHO_NETWORK_TESTS", "false") == "true"
         @testset "network: Gaia services agree" begin
             dir = mktempdir()

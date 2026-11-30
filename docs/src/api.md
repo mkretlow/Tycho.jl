@@ -81,3 +81,12 @@ solve_target
 plate_residuals
 SOLAR_BP_RP
 ```
+
+## ADES records and files
+
+```@docs
+AstrometryRecord
+ades_record
+ades_data
+write_astrometry
+```

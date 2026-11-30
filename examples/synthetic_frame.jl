@@ -8,9 +8,9 @@
 # Because the truth is known, the result can be checked to the milliarcsecond.
 #
 # Run (from the package root):  julia --project=examples examples/synthetic_frame.jl
-# Output: examples/output/synthetic_frame/ (output.txt, PNG figures, sample.psv, sample.obs)
+# Output: examples/output/synthetic_frame/ (output.txt, PNG figures, sample.psv/.xml/.obs)
 using Tycho, Dates, Random, LinearAlgebra, Statistics, Printf
-using Plots, ADES
+using Plots, ADES                                         # ADES loads Tycho's ADES extension
 
 const OUT = mkpath(joinpath(@__DIR__, "output", "synthetic_frame"))
 const LOG = open(joinpath(OUT, "output.txt"), "w")
@@ -123,24 +123,15 @@ say(@sprintf("  trail length %.2f ± %.2f px (true %.2f px), magnitude G %.2f (t
              trail.length, trail.length_err, hypot(vpx...) * exptime, sol.zeropoint - 2.5log10(trail.flux)))
 
 # ------------------------------------------------------------------------------------------- ADES / MPC
-ctx = ObsContext([
-    ContextSection("observatory", ["mpcCode" => "XXX"]),
-    ContextSection("submitter", ["name" => "Tycho.jl example"]),
-    ContextSection("measurers", ["name" => "Tycho.jl example"]),
-    ContextSection("telescope", ["design" => "Reflector", "aperture" => "0.40", "detector" => "CMO"]),
-    ContextSection("comment", ["line" => "Synthetic frame from examples/synthetic_frame.jl; not real data."]),
-])
-r = res_trail
-obs = [Observation(:optical; provID="2026 XA1", mode="CMO", stn="XXX",
-                   obsTime=Dates.format(t, "yyyy-mm-ddTHH:MM:SS") * ".00Z",
-                   ra=@sprintf("%.7f", r.ra), dec=@sprintf("%+.6f", r.dec),
-                   rmsRA=@sprintf("%.3f", r.rmsRA), rmsDec=@sprintf("%.3f", r.rmsDec),
-                   rmsCorr=replace(@sprintf("%.3f", r.rmsCorr), "-0.000" => "0.000"),
-                   astCat="Gaia3", mag=@sprintf("%.1f", sol.zeropoint - 2.5log10(trail.flux)), band="G", photCat="Gaia3")]
-data = ADESData(ctx, obs)
-problems = validate(data)
-write_psv(joinpath(OUT, "sample.psv"), data)
-write_mpc80(joinpath(OUT, "sample.obs"), data)
+context = ["observatory" => ["mpcCode" => "XXX"], "submitter" => ["name" => "Tycho.jl example"],
+           "measurers" => ["name" => "Tycho.jl example"],
+           "telescope" => ["design" => "Reflector", "aperture" => "0.40", "detector" => "CMO"],
+           "comment" => ["line" => "Synthetic frame from examples/synthetic_frame.jl; not real data."]]
+rec = ades_record(res_trail, t; provID="2026 XA1", stn="XXX", mode="CMO", sol, exp=exptime, rmsTime=0.5,
+                  mag=sol.zeropoint - 2.5log10(trail.flux))
+problems = write_astrometry(joinpath(OUT, "sample.psv"), [rec]; context)
+write_astrometry(joinpath(OUT, "sample.xml"), [rec]; context)
+write_astrometry(joinpath(OUT, "sample.obs"), [rec]; context)
 say("\nADES validation: ", isempty(problems) ? "no problems" : join(problems, "; "))
 say("ADES PSV record:\n  ", last(readlines(joinpath(OUT, "sample.psv"))))
 say("MPC 80-column record:\n  ", last(readlines(joinpath(OUT, "sample.obs"))))

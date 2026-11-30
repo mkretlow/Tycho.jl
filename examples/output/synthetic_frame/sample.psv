@@ -11,5 +11,5 @@
 ! detector CMO
 # comment
 ! line Synthetic frame from examples/synthetic_frame.jl; not real data.
-provID  |mode|stn|obsTime                |ra        |dec       |rmsRA|rmsDec|rmsCorr|astCat|mag |band|photCat
-2026 XA1|CMO |XXX|2026-10-12T21:19:05.00Z|23.1500279|+29.858896|0.021|0.018 |-0.084 |Gaia3 |15.5|G   |Gaia3
+provID  |mode|stn|obsTime                |rmsTime|ra        |dec        |rmsRA|rmsDec|rmsCorr|astCat|mag  |band|photCat|exp  |rmsFit|nStars
+2026 XA1|CMO |XXX|2026-10-12T21:19:05.00Z|0.500  |23.1500279|+29.8588959|0.021|0.018 |-0.084 |Gaia3 |15.49|G   |Gaia3  |180.0|0.020 |50

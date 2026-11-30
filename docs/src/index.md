@@ -15,9 +15,10 @@ Named after Tycho Brahe. Not affiliated with the Tycho Tracker software.
 | Background, detection, PSF and trail fits with position covariances | [`background`](@ref), [`detect`](@ref), [`fit_psf`](@ref), [`fit_trail`](@ref) | [Measuring positions](@ref) |
 | FITS input and header metadata, tangent plane, matching | [`readfits`](@ref), [`frame_info`](@ref), [`tangent`](@ref), [`match_gaia`](@ref) | [Matching to Gaia](@ref) |
 | Plate models, error floor, model selection, target position | [`fit_plate`](@ref), [`solve_target`](@ref) | [Plate reduction](@ref) |
+| ADES records, ADES PSV/XML and MPC 80-column files | [`ades_record`](@ref), [`write_astrometry`](@ref) | [ADES output](@ref) |
 
-ADES output (milestone M5) is not yet part of the package; the examples write ADES PSV and MPC
-80-column records with [ADES.jl](https://github.com/mkretlow/ADES.jl).
+File output goes through [ADES.jl](https://github.com/mkretlow/ADES.jl) (`using ADES` loads the
+extension).
 
 ## Quick start
 
@@ -41,11 +42,15 @@ sol = fit_plate(m, fits, pos; terms=(:radial, :mag, :color), radial_center=((nx 
 
 target = fit_psf(img, 1234.5, 876.5; fwhm=6.0, bkg)   # the moving object
 r = solve_target(sol, target)                          # r.ra, r.dec, r.rmsRA, r.rmsDec, r.rmsCorr
+
+using ADES                                             # loads the ADES extension
+rec = ades_record(r, info.time; permID="390", stn="XXX", mode="CMO", sol)
+write_astrometry("390.psv", [rec]; context=["observatory" => ["mpcCode" => "XXX"], #= … =#])
 ```
 
 ## Status
 
-Milestones M1–M4 of the plan are implemented (catalogue, measurement, matching, plate
-reduction); M5 (ADES output in the package) and M6 (astrometry.net extension) are open. On real
+Milestones M1–M5 of the plan are implemented (catalogue, measurement, matching, plate
+reduction, ADES output); M6 (astrometry.net extension) is open. On real
 frames of a 0.4 m telescope the O−C against JPL Horizons is 0.02″ (across the motion) to 0.05″
 (along the motion) for a G = 14 asteroid; see [Validation on real data](@ref).
