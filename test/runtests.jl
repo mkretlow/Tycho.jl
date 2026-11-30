@@ -430,13 +430,15 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         # truth: standard coordinates as a function of pixel position and colour; stars get
         # Gaia-error + floor realisations and PSF noise growing with magnitude
         function makefield(; scale=0.6, θ=20.0, radial=0.0, colorterm=(0.0, 0.0), dcr=0.0, zd=40.0, q=30.0,
-                           floor=0.03, seed=1, outliers=Int[], shift=0.6)
+                           floor=0.03, seed=1, outliers=Int[], shift=0.6, quartic=0.0)
             rng = MersenneTwister(seed)
             L = scale .* [cosd(θ) -sind(θ); sind(θ) cosd(θ)]
             R = hypot(nx, ny) / 2 * scale
             function sky(x, y, c)
                 v = L * [x - nx / 2, y - ny / 2]
                 v = v .* (1 + radial * sum(abs2, v) / R^2)
+                a, b = (x - nx / 2) / (nx / 2), (y - ny / 2) / (nx / 2)
+                v = v .+ quartic .* [a^4 - a^2 * b^2, a^3 * b]          # arcsec
                 v .+ collect(colorterm) .* (c - 1) .+ dcr * (c - 1) * tand(zd) .* [sind(q), cosd(q)] .+ [20.0, -30.0]
             end
             function pix(xi, eta, c)
@@ -483,7 +485,7 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         @test sol2.floor == 0.03 && sel(sol2) == (:linear, Symbol[])
         @test_throws ArgumentError fit_plate(m, dets, pos; floor=:ml)
         @test_throws ArgumentError fit_plate(m, dets, pos; terms=(:dcr,))           # needs time and site
-        @test_throws ArgumentError fit_plate(m, dets, pos; models=(:quartic,))
+        @test_throws ArgumentError fit_plate(m, dets, pos; models=(:sextic,))
 
         # radial distortion: linear+radial or cubic selected
         dets, sky = makefield(radial=2e-3)
@@ -494,6 +496,18 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         ktrue = 2e-3 * (sol.radius / (hypot(nx, ny) / 2 * 0.6))^2      # normalised to R = sol.radius
         @test abs(k - ktrue) < 4 * sqrt(sol.cov[end, end])
         @test sel(fit_plate(m, dets, pos)) == (:cubic, Symbol[])
+
+        # higher polynomial degrees: names, number of constants, quartic distortion selected
+        @test T._monomial_names(4)[11:15] == ["u⁴", "u³v", "u²v²", "uv³", "v⁴"]
+        @test [T._nbase(T._base_symbol(d)) for d in 1:5] == [3, 6, 10, 15, 21]
+        @test_throws ArgumentError T._base_symbol(6)
+        dets, sky = makefield(quartic=1.5)        # 1.5″ at the corners; ~75 refs (BIC needs a clear signal)
+        m = match_gaia(dets, pos, ra0, dec0)
+        sol = fit_plate(m, dets, pos; models=1:5)
+        @test sel(sol) == (:quartic, Symbol[]) && length(sol.coef) == 30
+        @test 0.015 < sol.floor < 0.045
+        @test sel(fit_plate(m, dets, pos)) != (:quartic, Symbol[])    # default models stop at cubic
+        @test sel(fit_plate(m, dets, pos; models=(:linear, :quartic, 5))) == (:quartic, Symbol[])
 
         # colour term, and DCR along the real zenith direction
         dets, sky = makefield(colorterm=(0.05, -0.03))
@@ -532,6 +546,12 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         @test r.rmsRA > sol.floor && r.rmsDec > sol.floor && abs(r.rmsCorr) < 1
         @test all(untangent(r.xi, r.eta, ra0, dec0) .≈ (r.ra, r.dec))
         @test r.cov ≈ r.cov_tangent rtol = 1e-3          # tangent point close to the target
+        # timing uncertainty of a moving target: variance added along the motion only
+        rt = solve_target(sol, ft; rate=(0.009, 0.0), sigma_time=5.0)
+        @test rt.rmsRA^2 ≈ r.rmsRA^2 + (0.045)^2 rtol = 1e-3
+        @test rt.rmsDec ≈ r.rmsDec rtol = 1e-3
+        @test rt.ra == r.ra
+        @test_throws ArgumentError solve_target(sol, ft; sigma_time=1.0)
         d2 = Float64[]
         for seed in 1:60
             dets, sky = makefield(; seed=100 + seed, radial=1e-3)

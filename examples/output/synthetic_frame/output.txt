@@ -1,0 +1,25 @@
+Synthetic frame 1600×1000, 70 Gaia stars rendered (G < 16.5), plate scale 0.75″/px,
+rotation 1.8° (flipped), radial distortion 1.5e-03 (1.06″ at the corner), pointing error 61″
+
+63 detections (300 hot pixels injected, rejected by `sharplim`), 58 PSF fits ok
+match_gaia:  PlateMatch(56 pairs, rms=0.092″, scale=0.75059″/px, rotation=1.80°, flipped, triangles)
+fit_plate:   PlateSolution(linear+radial, 50 refs, 0 rejected, rms=0.020″, floor=0.000″, χ²/dof=0.82)
+
+Model comparison (BIC, lower is better; best five):
+  linear    radial             k= 8  BIC=  -529.4  floor=0.0000″  rms=0.0195″
+  linear    radial+mag         k=10  BIC=  -522.7  floor=0.0000″  rms=0.0198″
+  linear    radial+color       k=10  BIC=  -520.8  floor=0.0000″  rms=0.0198″
+  linear    radial+mag+color   k=12  BIC=  -513.9  floor=0.0000″  rms=0.0200″
+  quadratic radial+mag         k=16  BIC=  -497.4  floor=0.0000″  rms=0.0204″
+radial k = 1.05e-03 ± 1.1e-05 (true 1.06e-03 at the fit's normalisation radius 595″)
+
+Target (true position known):
+  PSF fit   RA 23.1500269° Dec +29.858896°  error (-0.025″, +0.014″)  σ (0.021″, 0.021″, ρ -0.00)
+  trail fit RA 23.1500279° Dec +29.858896°  error (-0.022″, +0.013″)  σ (0.021″, 0.018″, ρ -0.08)
+  trail length 3.08 ± 0.19 px (true 2.72 px), magnitude G 15.49 (true 15.5)
+
+ADES validation: no problems
+ADES PSV record:
+  2026 XA1|CMO |XXX|2026-10-12T21:19:05.00Z|23.1500279|+29.858896|0.021|0.018 |-0.084 |Gaia3 |15.5|G   |Gaia3
+MPC 80-column record:
+       K26X01A  B2026 10 12.88825201 32 36.007+29 51 32.03         15.5 GW     XXX

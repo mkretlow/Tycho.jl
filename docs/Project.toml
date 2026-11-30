@@ -1,0 +1,9 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+Tycho = "6d00aa0b-237e-4075-b18e-fca75b855e1d"
+
+[sources]
+Tycho = {path = ".."}
+
+[compat]
+Documenter = "1"

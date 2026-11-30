@@ -1,7 +1,7 @@
 # Plate reduction (M4): standard coordinates of Gaia reference stars as a function of pixel
 # position, fitted by generalised least squares with per-star 2×2 covariances (Gaia, propagated and
 # projected, plus PSF position errors mapped through the plate) and an additive error floor
-# estimated by maximum likelihood. Polynomial plate models (linear six-constant, quadratic, cubic)
+# estimated by restricted maximum likelihood. Polynomial plate models (linear six-constant up to degree 5)
 # with optional radial-distortion, magnitude, colour and differential-colour-refraction terms;
 # outlier rejection on the Mahalanobis distance; model selection by BIC. Target positions with
 # full covariance.
@@ -12,24 +12,43 @@ const PLATE_TERMS = (:radial, :mag, :color, :dcr)
 """Solar Gaia colour BP−RP (Casagrande & VandenBerg 2018: 0.82), the default colour of asteroids."""
 const SOLAR_BP_RP = 0.82
 
-_nbase(base::Symbol) = base === :linear ? 3 : base === :quadratic ? 6 : base === :cubic ? 10 :
-                       throw(ArgumentError("unknown plate model $base (use :linear, :quadratic or :cubic)"))
+"""Polynomial plate models by name; an integer degree 1–5 is accepted as well."""
+const PLATE_DEGREES = (linear=1, quadratic=2, cubic=3, quartic=4, quintic=5)
+
+_degree(base::Symbol) = haskey(PLATE_DEGREES, base) ? PLATE_DEGREES[base] :
+    throw(ArgumentError("unknown plate model $base (use $(join(keys(PLATE_DEGREES), ", ")) or a degree 1–5)"))
+function _base_symbol(b)
+    b isa Symbol && (_degree(b); return b)
+    b isa Integer && 1 <= b <= 5 && return keys(PLATE_DEGREES)[b]
+    throw(ArgumentError("unknown plate model $b (use $(join(keys(PLATE_DEGREES), ", ")) or a degree 1–5)"))
+end
+_nbase(base::Symbol) = (d = _degree(base); (d + 1) * (d + 2) ÷ 2)
 _nterm(t::Symbol) = t === :radial ? 1 : t === :mag ? 2 : t === :color ? 2 : t === :dcr ? 1 :
                     throw(ArgumentError("unknown plate term $t (use :radial, :mag, :color or :dcr)"))
 
+"""Monomials u^(k−j) v^j by total degree k = 0…d (order 1, u, v, u², uv, v², u³, …)."""
 function _base_columns!(row, base, u, v)
-    row[1] = 1.0; row[2] = u; row[3] = v
-    if base !== :linear
-        row[4] = u * u; row[5] = u * v; row[6] = v * v
-    end
-    if base === :cubic
-        row[7] = u^3; row[8] = u^2 * v; row[9] = u * v^2; row[10] = v^3
+    d = _degree(base)
+    c = 0
+    for k in 0:d, j in 0:k
+        c += 1
+        row[c] = u^(k - j) * v^j
     end
     row
 end
 
+function _monomial_names(d)
+    sup = Dict(1 => "", 2 => "²", 3 => "³", 4 => "⁴", 5 => "⁵")
+    names = String[]
+    for k in 0:d, j in 0:k
+        a, b = k - j, j
+        push!(names, k == 0 ? "1" : (a > 0 ? "u" * sup[a] : "") * (b > 0 ? "v" * sup[b] : ""))
+    end
+    names
+end
+
 function _param_names(base, terms)
-    b = ["1", "u", "v", "u²", "uv", "v²", "u³", "u²v", "uv²", "v³"][1:_nbase(base)]
+    b = _monomial_names(_degree(base))
     names = vcat(["xi:" * s for s in b], ["eta:" * s for s in b])
     for t in terms
         t === :radial && push!(names, "radial k")
@@ -44,7 +63,7 @@ end
     PlateSolution
 
 Result of [`fit_plate`](@ref). Standard coordinates (arcsec) about (`ra0`, `dec0`) are modelled as
-polynomials of the normalised pixel coordinates `u = (x − x0)/norm`, `v = (y − y0)/norm` (separate
+polynomials (total degree 1–5, `base`) of the normalised pixel coordinates `u = (x − x0)/norm`, `v = (y − y0)/norm` (separate
 coefficients for xi and eta) plus optional terms:
 - `:radial`: k ρ² (ξ', η')/R², with (ξ', η') = linear part of the match applied to the pixel offsets
   from `radial_center` (the optical axis; default the pixel reference point), ρ² = ξ'² + η'², R = `radius`,
@@ -280,7 +299,9 @@ of the match; an additive error floor per coordinate (`floor=:fit`: restricted m
 number in arcsec) absorbs centroiding errors not described by the PSF covariances (seeing, unresolved
 companions, …). The fit is generalised least squares with 2×2 weights.
 
-Models: every base in `models` combined with every subset of `terms` (or with all `terms` if
+Models: every base in `models` (`:linear`, `:quadratic`, `:cubic`, `:quartic`, `:quintic`, or the
+degree 1–5; full polynomials in u, v of that total degree with separate coefficients for xi and
+eta, i.e. 6, 12, 20, 30, 42 plate constants) combined with every subset of `terms` (or with all `terms` if
 `select_terms=false`), see [`PlateSolution`](@ref) for the terms. `:dcr` needs `time` (UTC
 `DateTime`; default: none) and `site`; the zenith distance and parallactic angle come from
 [`observed_place`](@ref) at the field centre. Stars without BP−RP are not used when colour terms
@@ -299,7 +320,7 @@ function fit_plate(m::PlateMatch, sources, stars; refs=nothing, fwhm=nothing, mo
     floor === :fit || floor isa Real || throw(ArgumentError("floor must be :fit or a number (arcsec)"))
     terms = collect(Symbol, terms)
     foreach(_nterm, terms)
-    foreach(_nbase, models)
+    models = map(_base_symbol, collect(models))
     if refs === nothing
         fw = fwhm
         if fw === nothing
@@ -382,7 +403,7 @@ _erfc_scalar(x) = 1 - _erf(x)
 
 """
     solve_target(sol::PlateSolution, x, y; pixcov=zeros(2, 2), mag=nothing, flux=nothing,
-                 color=SOLAR_BP_RP, include_floor=true) -> NamedTuple
+                 color=SOLAR_BP_RP, include_floor=true, rate=nothing, sigma_time=0.0) -> NamedTuple
     solve_target(sol::PlateSolution, fit::Union{PSFFit,TrailFit}; kw...)
 
 Astrometric position of a target measured at pixel (`x`, `y`) with pixel covariance `pixcov`
@@ -396,9 +417,17 @@ unmodelled per-source scatter of the reference stars and applies to the target a
 
 The magnitude term needs the target's G magnitude: `mag`, else from `flux` and the reference-star
 zero point. Colour terms use `color` (BP−RP; default solar, appropriate for most asteroids).
+
+For a moving target, `rate` (apparent motion (α*, δ) in arcsec/s, e.g. from an ephemeris) and
+`sigma_time` (s) add the along-track variance σ_t² v vᵀ: the uncertainty of the epoch the position
+refers to. This covers clock and shutter timing and the shift of the light-weighted mean time
+against the mid-exposure time when transparency or seeing change during the exposure. GR40RC,
+390 Alma 2026-10-12 (180 s, 33″/h): the along-track O−C scatter implied σ_t ≈ 5 s, while the
+cross-track scatter matched the plate covariance.
 """
 function solve_target(sol::PlateSolution, x::Real, y::Real; pixcov::AbstractMatrix=zeros(2, 2), mag=nothing,
-                      flux=nothing, color::Real=SOLAR_BP_RP, include_floor::Bool=true)
+                      flux=nothing, color::Real=SOLAR_BP_RP, include_floor::Bool=true, rate=nothing,
+                      sigma_time::Real=0.0)
     u, v = (x - sol.x0) / sol.norm, (y - sol.y0) / sol.norm
     xa, ya = _radial_offsets(sol, x, y)
     g = 0.0
@@ -421,9 +450,14 @@ function solve_target(sol::PlateSolution, x::Real, y::Real; pixcov::AbstractMatr
     J = hcat((fp(x + h, y) - fp(x - h, y)) ./ 2h, (fp(x, y + h) - fp(x, y - h)) ./ 2h)
     C = X * sol.cov * X' + J * pixcov * J'
     include_floor && (C += sol.floor^2 * I)
-    C = Matrix(Symmetric(C))
     ra, dec = untangent(xi, eta, sol.ra0, sol.dec0)
     Jt = _tangent_jacobian(ra, dec, sol.ra0, sol.dec0)
+    if sigma_time > 0
+        rate === nothing && throw(ArgumentError("sigma_time needs the target's `rate` (α*, δ in arcsec/s)"))
+        w = Jt * [Float64(rate[1]), Float64(rate[2])]
+        C += sigma_time^2 * (w * w')
+    end
+    C = Matrix(Symmetric(C))
     Cr = Jt \ C / Jt'
     Cr = (Cr + Cr') / 2
     sra, sdec = sqrt(Cr[1, 1]), sqrt(Cr[2, 2])

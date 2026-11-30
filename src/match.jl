@@ -42,6 +42,11 @@ function Base.show(io::IO, m::PlateMatch)
             length(m.pairs), m.rms, m.scale, m.rotation, m.flipped ? ", flipped" : "", m.method)
 end
 
+"""
+    nmatch(m::PlateMatch) -> Int
+
+Number of matched pairs.
+"""
 nmatch(m::PlateMatch) = length(m.pairs)
 
 """

@@ -1,0 +1,6 @@
+COD XXX
+CON Tycho.jl example
+MEA Tycho.jl example
+TEL 0.40-m Reflector + CMO
+COM Synthetic frame from examples/synthetic_frame.jl; not real data.
+     K26X01A  B2026 10 12.88825201 32 36.007+29 51 32.03         15.5 GW     XXX
