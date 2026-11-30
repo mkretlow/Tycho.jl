@@ -2,6 +2,8 @@ using Tycho
 using Test
 using Dates
 using LinearAlgebra
+using Random
+using Statistics
 import ERFA
 
 const T = Tycho
@@ -140,6 +142,110 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         key = T._cache_key(:DR3, 10.0, 20.0, 0.1, Inf)
         write_catalog(joinpath(dir, "gaia", key * ".tsv"), [barnard()])
         @test gaia_query(10.0, 20.0, 0.1; cachedir=dir, service=:nonexistent) == [barnard()]
+    end
+
+    @testset "image: background and detection" begin
+        rng = MersenneTwister(11)
+        @test T._erf(0.5) ≈ 0.5204998778130465 atol = 2e-7
+        @test T._erf(-1.0) ≈ -0.8427007929497149 atol = 2e-7
+        @test T._erf(2.0) ≈ 0.9953222650189527 atol = 2e-7
+        m, sd = robust_stats(vcat(randn(rng, 10_000), fill(1e6, 50), [NaN]))
+        @test abs(m) < 0.05 && abs(sd - 1) < 0.05
+        gain, rn = 2.0, 8.0
+        noise(img) = img .+ sqrt.(max.(img, 0) ./ gain .+ (rn / gain)^2) .* randn(rng, size(img)...)
+        nx, ny = 240, 160
+        bgt = [150 + 0.2i + 0.1j for i in 1:nx, j in 1:ny]
+        stars = [(15 + 210 * (k % 6) / 5 + rand(rng), 15 + 130 * (k ÷ 6) / 4 + rand(rng), 3000.0 + 1000k) for k in 0:29]
+        push!(stars, (stars[8][1] + 5.0, stars[8][2] + 0.6, 1500.0))          # faint companion at 5 px
+        mdl = copy(bgt)
+        for (x, y, F) in stars, j in 1:ny, i in max(1, floor(Int, x) - 8):min(nx, ceil(Int, x) + 8)
+            abs(j - y) < 9 || continue                       # pixel-integrated Gaussian, σ = 1.3 px
+            g(t) = T._erf(t / (1.3 * √2))
+            mdl[i, j] += F * 0.25 * (g(i + 0.5 - x) - g(i - 0.5 - x)) * (g(j + 0.5 - y) - g(j - 0.5 - y))
+        end
+        img = noise(mdl)
+        b = background(img; box=40)
+        @test maximum(abs.(b.level .- bgt)) < 3
+        @test abs(median(b.rms) / sqrt(median(bgt) / gain + (rn / gain)^2) - 1) < 0.1
+        found(d, s) = any(o -> hypot(o.x - s[1], o.y - s[2]) < 1.0, d)
+        d1 = detect(img; bkg=b, fwhm=3.0, nsigma=5)
+        @test all(found(d1, s) for s in stars[1:30])
+        @test all(any(s -> hypot(o.x - s[1], o.y - s[2]) < 1.5, stars) for o in d1)   # no spurious sources
+        @test issorted(d1; by=o -> -o.flux)
+        d2 = detect(img; bkg=b, fwhm=3.0, nsigma=5, passes=2, gain=gain)
+        @test found(d2, stars[end]) && length(d2) == 31
+        # subtracting the fitted stars leaves noise
+        fits = measure(img, d2; bkg=b, gain=gain, fwhm=3.0)
+        res = subtract_psf(img, fits) .- b.level
+        σexp = sqrt.(b.rms .^ 2 .+ max.(mdl .- bgt, 0) ./ gain)      # sky + star photon noise
+        # blended pair (star 8 + companion at 5 px) excluded: no simultaneous fit of blends yet
+        keep = [hypot(i - stars[8][1], j - stars[8][2]) > 12 for i in 1:nx, j in 1:ny]
+        @test std((res ./ σexp)[keep]) < 1.1
+    end
+
+    @testset "PSF and trail fits" begin
+        rng = MersenneTwister(12)
+        E = T._erf
+        gpix(i, j, x0, y0, σ) = 0.25 * (E((i + 0.5 - x0) / (σ * √2)) - E((i - 0.5 - x0) / (σ * √2))) *
+                                (E((j + 0.5 - y0) / (σ * √2)) - E((j - 0.5 - y0) / (σ * √2)))
+        sky, gain, rn = 200.0, 2.0, 8.0
+        σbg = sqrt(sky / gain + (rn / gain)^2)
+        noise(img) = img .+ sqrt.(max.(img, 0) ./ gain .+ (rn / gain)^2) .* randn(rng, size(img)...)
+        sup(f, nx, ny; n=9) = (o = ((1:n) .- (n + 1) / 2) ./ n;
+                               [sum(f(i + a, j + b) for a in o, b in o) / n^2 for i in 1:nx, j in 1:ny])
+        # Monte Carlo: unbiased positions, pulls of unit width (Gaussian, undersampled case included)
+        for σ in (1.2, 0.7)
+            dx, pull = Float64[], Float64[]
+            for _ in 1:150
+                x0, y0 = 15 + rand(rng), 15 + rand(rng)
+                img = noise([sky + 20000 * gpix(i, j, x0, y0, σ) for i in 1:30, j in 1:30])
+                f = fit_psf(img, round(x0), round(y0); fwhm=2.355σ, gain=gain, rms=σbg)
+                @test f.status === :ok
+                push!(dx, f.x - x0, f.y - y0)
+                push!(pull, (f.x - x0) / sqrt(f.var_x), (f.y - y0) / sqrt(f.var_y))
+            end
+            @test abs(mean(dx)) < 3 * std(dx) / sqrt(length(dx))
+            @test 0.85 < std(pull) < 1.15
+        end
+        # Moffat
+        x0, y0, α, β = 15.3, 14.8, 2.0, 3.0
+        img = noise(sup((u, v) -> 20000 * (β - 1) / (π * α^2) * (1 + ((u - x0)^2 + (v - y0)^2) / α^2)^(-β), 30, 30) .+ sky)
+        f = fit_psf(img, 15, 15; model=:moffat, fwhm=2.5, gain=gain, rms=σbg)
+        @test f.status === :ok && abs(f.x - x0) < 4sqrt(f.var_x) && abs(f.y - y0) < 4sqrt(f.var_y)
+        @test abs(f.params[5] - β) < 0.5 && abs(f.flux / 20000 - 1) < 0.05
+        # elliptical: σ1 ≥ σ2, angle of the major axis
+        x0, y0, σ1, σ2, th = 15.3, 14.6, 1.8, 1.1, 0.6
+        img = noise(sup((u, v) -> begin
+            a = cos(th) * (u - x0) + sin(th) * (v - y0); b = -sin(th) * (u - x0) + cos(th) * (v - y0)
+            30000 / (2π * σ1 * σ2) * exp(-0.5 * ((a / σ1)^2 + (b / σ2)^2)) end, 30, 30) .+ sky)
+        f = fit_psf(img, 15, 15; model=:elliptical, gain=gain, rms=σbg)
+        @test f.status === :ok && abs(f.params[4] - σ1) < 0.05 && abs(f.params[5] - σ2) < 0.05
+        @test abs(f.params[6] - th) < 0.05
+        # saturated star: wings fitted
+        x0, y0 = 15.37, 15.81
+        img = min.(noise([sky + 400000 * gpix(i, j, x0, y0, 1.3) for i in 1:30, j in 1:30]), 30000.0)
+        f = fit_psf(img, 15, 16; gain=gain, rms=σbg, saturation=30000.0)
+        @test f.saturated && f.status === :ok
+        @test abs(f.x - x0) < 0.01 && abs(f.y - y0) < 0.01 && abs(f.flux / 400000 - 1) < 0.01
+        # edge
+        @test fit_psf(img, 2, 15).status === :edge
+        # trail: midpoint, length, angle (rendered from many points along the segment)
+        x0, y0, L, θ = 30.4, 29.7, 15.0, 30.0
+        m = 300
+        ts = [-L / 2 + (k - 0.5) * L / m for k in 1:m]
+        img = noise(sup((u, v) -> sum(30000 / m / (2π * 1.44) * exp(-((u - x0 - t * cosd(θ))^2 +
+                                     (v - y0 - t * sind(θ))^2) / 2.88) for t in ts), 60, 60; n=5) .+ sky)
+        f = fit_trail(img, x0 + 0.7, y0 - 0.5; length=12.0, angle=25.0, fwhm=3.0, gain=gain, rms=σbg)
+        @test f.status === :ok
+        @test abs(f.x - x0) < 4sqrt(f.var_x) && abs(f.y - y0) < 4sqrt(f.var_y)
+        @test abs(f.length - L) < 4f.length_err && abs(f.angle - θ) < 4f.angle_err
+        @test abs(f.fwhm - 2.355 * 1.2) < 0.1
+        # levmar on a linear problem equals linear least squares
+        xs = collect(1.0:20.0); ys = 2 .+ 0.5 .* xs .+ 0.1 .* randn(rng, 20)
+        sol = levmar(p -> (ys .- (p[1] .+ p[2] .* xs)) ./ 0.1, [0.0, 0.0])
+        A = [ones(20) xs]
+        @test sol.p ≈ A \ ys rtol = 1e-6
+        @test sol.cov ≈ inv(A' * A) * 0.01 rtol = 1e-4
     end
 
     if get(ENV, "TYCHO_NETWORK_TESTS", "false") == "true"

@@ -11,6 +11,10 @@ rigorous epoch propagation with full covariance propagation and annual parallax
 ([`propagate`](@ref)), observed places and their inversion through ERFA ([`observed_place`](@ref),
 [`astrometric_place`](@ref)).
 
+Milestone M2: background maps ([`background`](@ref)), matched-filter detection ([`detect`](@ref)),
+PSF fitting with position covariances ([`fit_psf`](@ref): Gaussian, elliptical Gaussian, Moffat)
+and trailed-source fitting ([`fit_trail`](@ref)).
+
 Not affiliated with the Tycho Tracker software.
 """
 module Tycho
@@ -20,17 +24,23 @@ using Downloads
 using LinearAlgebra
 using Printf
 using SHA
+using Statistics
 import ERFA
 
 export GaiaStar, StarPosition, Site, Atmosphere
 export gaia_query, read_catalog, write_catalog, cachedir
 export propagate, propagate_astrometry, covariance, poscov, julian_epoch, nparams
 export observed_place, astrometric_place
+export robust_stats, Background, background, Detection, detect
+export PSFFit, TrailFit, fit_psf, fit_trail, measure, subtract_psf, levmar
 
 include("constants.jl")
 include("time.jl")
 include("gaia.jl")
 include("propagation.jl")
 include("places.jl")
+include("image.jl")
+include("lm.jl")
+include("psf.jl")
 
 end
