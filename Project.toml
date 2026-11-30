@@ -1,12 +1,22 @@
 name = "Tycho"
 uuid = "6d00aa0b-237e-4075-b18e-fca75b855e1d"
-authors = ["Mike Kretlow"]
 version = "0.1.0-DEV"
+authors = ["Mike Kretlow"]
 
 [deps]
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+Downloads = "f43a241f-c20a-4ad4-852c-f6b1247861c6"
+ERFA = "17511681-8477-586a-8d98-4cfd5a1f2ec3"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 
 [compat]
+Dates = "1"
+Downloads = "1"
+ERFA = "1"
+Printf = "1"
+SHA = "0.7, 1"
 julia = "1.11"
 
 [extras]
