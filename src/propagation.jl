@@ -77,9 +77,9 @@ function covariance(s::GaiaStar; pm_prior::Real=10.0)
         for (i, j, r) in ρ
             C[i, j] = C[j, i] = _z(r) * σ[i] * σ[j]
         end
-        μr = _mu_r(s)
-        if μr != 0
-            k = μr / s.parallax
+        pmr = _pmr(s)
+        if pmr != 0
+            k = pmr / s.parallax
             for i in 1:5
                 C[i, 6] = C[6, i] = C[i, 3] * k
             end
@@ -92,14 +92,14 @@ function covariance(s::GaiaStar; pm_prior::Real=10.0)
 end
 
 _has_5p(s::GaiaStar) = !isnan(s.parallax) && !isnan(s.pmra) && !isnan(s.pmdec)
-_mu_r(s::GaiaStar) = _has_5p(s) && !isnan(s.radial_velocity) && s.parallax > 0 ?
+_pmr(s::GaiaStar) = _has_5p(s) && !isnan(s.radial_velocity) && s.parallax > 0 ?
                      s.radial_velocity * s.parallax / AV : 0.0
 
 # ------------------------------------------------------------------------------------------------ space motion
 
-_r(α, δ) = (cos(α) * cos(δ), sin(α) * cos(δ), sin(δ))
-_p(α) = (-sin(α), cos(α), 0.0)
-_q(α, δ) = (-cos(α) * sin(δ), -sin(α) * sin(δ), cos(δ))
+_r(ra, dec) = (cos(ra) * cos(dec), sin(ra) * cos(dec), sin(dec))
+_p(ra) = (-sin(ra), cos(ra), 0.0)
+_q(ra, dec) = (-cos(ra) * sin(dec), -sin(ra) * sin(dec), cos(dec))
 _dot(a, b) = a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
 _lin(a, x, b, y) = (a[1] * x + b[1] * y, a[2] * x + b[2] * y, a[3] * x + b[3] * y)
 _scale(a, x) = (a[1] * x, a[2] * x, a[3] * x)
@@ -108,26 +108,26 @@ _unit(a) = _scale(a, 1 / sqrt(_dot(a, a)))
 _radec(u) = (mod(atan(u[2], u[1]), 2π), atan(u[3], hypot(u[1], u[2])))
 
 """
-Uniform space motion over `t` years from (α0, δ0) [rad], ϖ0 [mas], μα0, μδ0, μr0 [mas/yr]; then
-the parallactic displacement for the observer at barycentric position `b` [au]. Returns the
-direction `v` seen by the observer, the barycentric direction `u`, and ϖ, μα*, μδ, μr at the epoch
-(mas, mas/yr; proper motions in the local frame of `u`).
+Uniform space motion over `t` years from (ra0, dec0) [rad], plx0 [mas], pmra0, pmdec0, pmr0
+[mas/yr]; then the parallactic displacement for the observer at barycentric position `b` [au].
+Returns the direction `v` seen by the observer, the barycentric direction `u`, and plx, pmra, pmdec,
+pmr at the epoch (mas, mas/yr; proper motions in the local frame of `u`).
 """
-function _motion(α0, δ0, ϖ0, μα0, μδ0, μr0, t, b)
-    r0 = _r(α0, δ0)
-    μ0 = _scale(_lin(_p(α0), μα0, _q(α0, δ0), μδ0), MAS)        # rad/yr
-    μr = μr0 * MAS
-    μ2 = _dot(μ0, μ0)
-    f = 1 / sqrt(1 + 2μr * t + (μ2 + μr^2) * t^2)
-    u = _scale(_add(_scale(r0, 1 + μr * t), _scale(μ0, t)), f)
-    ϖ = ϖ0 * f
-    μv = _scale(_add(_scale(μ0, 1 + μr * t), _scale(r0, -μ2 * t)), f^3)
-    μr1 = (μr + (μ2 + μr^2) * t) * f^2
-    α, δ = _radec(u)
-    μα = _dot(_p(α), μv) / MAS
-    μδ = _dot(_q(α, δ), μv) / MAS
-    v = b === nothing ? u : _unit(_add(u, _scale(b, -ϖ * MAS)))
-    v, u, ϖ, μα, μδ, μr1 / MAS
+function _motion(ra0, dec0, plx0, pmra0, pmdec0, pmr0, t, b)
+    r0 = _r(ra0, dec0)
+    pm0 = _scale(_lin(_p(ra0), pmra0, _q(ra0, dec0), pmdec0), MAS)        # rad/yr
+    pmr = pmr0 * MAS
+    pm2 = _dot(pm0, pm0)
+    f = 1 / sqrt(1 + 2pmr * t + (pm2 + pmr^2) * t^2)
+    u = _scale(_add(_scale(r0, 1 + pmr * t), _scale(pm0, t)), f)
+    plx = plx0 * f
+    pmvec = _scale(_add(_scale(pm0, 1 + pmr * t), _scale(r0, -pm2 * t)), f^3)
+    pmr1 = (pmr + (pm2 + pmr^2) * t) * f^2
+    ra, dec = _radec(u)
+    pmra = _dot(_p(ra), pmvec) / MAS
+    pmdec = _dot(_q(ra, dec), pmvec) / MAS
+    v = b === nothing ? u : _unit(_add(u, _scale(b, -plx * MAS)))
+    v, u, plx, pmra, pmdec, pmr1 / MAS
 end
 
 """Barycentric position of the observer [au] for `observer` (`:barycenter`, `:geocenter` or a vector)."""
@@ -152,7 +152,7 @@ _observer_symbol(o) = o isa Symbol ? o : :custom
 Propagate the astrometric parameters of `star` to `t` (UTC `DateTime` or Julian epoch in TT) by
 rigorous uniform space motion, and their 6×6 covariance (see [`covariance`](@ref)) with the
 Jacobian of the transformation. `ra`, `dec` in degrees, `parallax` in mas, proper motions and
-`pmr` (radial proper motion) in mas/yr, `cov` in mas and mas/yr with α* offsets.
+`pmr` (radial proper motion) in mas/yr, `cov` in mas and mas/yr with ra* offsets.
 
 `observer` selects the viewpoint of the returned position: `:barycenter` (Gaia's barycentric
 direction), `:geocenter` (annual parallax applied with ERFA's Earth ephemeris, default; the
@@ -166,34 +166,34 @@ end
 
 function _propagate(s::GaiaStar, ep, b, pm_prior)
     dt = ep - s.ref_epoch
-    α0, δ0 = deg2rad(s.ra), deg2rad(s.dec)
-    ϖ0 = _has_5p(s) ? s.parallax : 0.0
-    μα0 = _has_5p(s) ? s.pmra : 0.0
-    μδ0 = _has_5p(s) ? s.pmdec : 0.0
-    μr0 = _mu_r(s)
-    v, u, ϖ, μα, μδ, μr = _motion(α0, δ0, ϖ0, μα0, μδ0, μr0, dt, b)
-    α, δ = _radec(v)
+    ra0, dec0 = deg2rad(s.ra), deg2rad(s.dec)
+    plx0 = _has_5p(s) ? s.parallax : 0.0
+    pmra0 = _has_5p(s) ? s.pmra : 0.0
+    pmdec0 = _has_5p(s) ? s.pmdec : 0.0
+    pmr0 = _pmr(s)
+    v, u, plx, pmra, pmdec, pmr = _motion(ra0, dec0, plx0, pmra0, pmdec0, pmr0, dt, b)
+    ra, dec = _radec(v)
     C0 = covariance(s; pm_prior=pm_prior)
-    J = _jacobian(α0, δ0, (ϖ0, μα0, μδ0, μr0), dt, b, v)
+    J = _jacobian(ra0, dec0, (plx0, pmra0, pmdec0, pmr0), dt, b, v)
     C = J * C0 * J'
-    (; ra=rad2deg(α), dec=rad2deg(δ), parallax=ϖ, pmra=μα, pmdec=μδ, pmr=μr, cov=(C + C') / 2, epoch=ep)
+    (; ra=rad2deg(ra), dec=rad2deg(dec), parallax=plx, pmra=pmra, pmdec=pmdec, pmr=pmr, cov=(C + C') / 2, epoch=ep)
 end
 
 """
 Jacobian ∂(α*, δ, ϖ, μα*, μδ, μr)_t / ∂(α*, δ, ϖ, μα*, μδ, μr)_0 by central differences; position
 perturbations as tangent-plane offsets at the input, position outputs as gnomonic offsets about the
-nominal output direction `v̄`.
+nominal output direction `vref`.
 """
-function _jacobian(α0, δ0, x0, dt, b, v̄)
-    r0, p0, q0 = _r(α0, δ0), _p(α0), _q(α0, δ0)
-    ᾱ, δ̄ = _radec(v̄)
-    p̄, q̄ = _p(ᾱ), _q(ᾱ, δ̄)
+function _jacobian(ra0, dec0, x0, dt, b, vref)
+    r0, p0, q0 = _r(ra0, dec0), _p(ra0), _q(ra0, dec0)
+    ra_ref, dec_ref = _radec(vref)
+    pref, qref = _p(ra_ref), _q(ra_ref, dec_ref)
     function g(dx)
         r = _unit(_add(r0, _scale(_lin(p0, dx[1], q0, dx[2]), MAS)))
-        α, δ = _radec(r)
-        v, _, ϖ, μα, μδ, μr = _motion(α, δ, x0[1] + dx[3], x0[2] + dx[4], x0[3] + dx[5], x0[4] + dx[6], dt, b)
-        w = _dot(v̄, v)
-        (_dot(p̄, v) / w / MAS, _dot(q̄, v) / w / MAS, ϖ, μα, μδ, μr)
+        ra, dec = _radec(r)
+        v, _, plx, pmra, pmdec, pmr = _motion(ra, dec, x0[1] + dx[3], x0[2] + dx[4], x0[3] + dx[5], x0[4] + dx[6], dt, b)
+        w = _dot(vref, v)
+        (_dot(pref, v) / w / MAS, _dot(qref, v) / w / MAS, plx, pmra, pmdec, pmr)
     end
     J = zeros(6, 6)
     h = 1.0                                         # mas, mas/yr: the map is nearly linear on this scale

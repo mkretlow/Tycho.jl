@@ -24,17 +24,17 @@ function levmar(res, p0::AbstractVector{<:Real}; maxiter::Integer=100, ftol::Rea
         D = Diagonal(max.(diag(A), 1e-12))
         accepted = false
         while λ < 1e12
-            δ = try
+            step = try
                 -((A + λ * D) \ g)
             catch
                 λ *= 10
                 continue
             end
-            pn = p .+ δ
+            pn = p .+ step
             rn = res(pn)
             χn = _ssq(rn)
             if isfinite(χn) && χn <= χ2
-                small = all(abs.(δ) .<= xtol .* (abs.(p) .+ xtol))
+                small = all(abs.(step) .<= xtol .* (abs.(p) .+ xtol))
                 p, r = pn, rn
                 dχ = χ2 - χn
                 χ2 = χn

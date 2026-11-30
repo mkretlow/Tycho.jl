@@ -58,7 +58,7 @@ nparams(s::GaiaStar) = s.params_solved == 3 ? 2 : s.params_solved == 31 ? 5 :
                        s.params_solved == 95 ? 6 : 0
 
 function Base.show(io::IO, s::GaiaStar)
-    @printf(io, "GaiaStar(%d, ra=%.7f°, dec=%+.7f°, G=%.3f, %dp, ϖ=%.3f mas, μ=(%.3f, %.3f) mas/yr)",
+    @printf(io, "GaiaStar(%d, ra=%.7f°, dec=%+.7f°, G=%.3f, %dp, plx=%.3f mas, pm=(%.3f, %.3f) mas/yr)",
             s.source_id, s.ra, s.dec, s.phot_g_mean_mag, nparams(s), s.parallax, s.pmra, s.pmdec)
 end
 
