@@ -21,7 +21,8 @@ Result of [`fit_psf`](@ref): position `x`, `y` (pixels, FITS convention) with co
 `var_x`, `cov_xy`, `var_y` (px²), `flux` ± `flux_err` (ADU), local background `bg`, `fwhm`
 (pixels; geometric mean of the axes for elliptical models), `model`, full parameter vector
 `params` (model order, widths as σ, α), `chi2red`, number of pixels used `npix`, `saturated`
-(saturated pixels were excluded) and `status` (`:ok`, `:maxiter`, `:edge`, `:failed`).
+(saturated pixels were excluded) and `status` (`:ok`, `:maxiter`, `:edge`, `:failed`, `:narrow`:
+fitted FWHM below `minfwhm`, i.e. a hot pixel, cosmic-ray hit or other non-stellar spike).
 """
 struct PSFFit
     x::Float64
@@ -207,7 +208,7 @@ end
 
 """
     fit_psf(img, x, y; model=:gaussian, fwhm=3.0, r=nothing, bkg=nothing, gain=1.0, rms=nothing,
-            saturation=Inf, oversample=3, scale_errors=true, maxiter=100) -> PSFFit
+            saturation=Inf, oversample=3, scale_errors=true, maxiter=100, minfwhm=1.0) -> PSFFit
 
 Fit a PSF `model` (`:gaussian`, `:elliptical`, `:moffat`) plus a constant background to the
 pixels within a square box of half-size `r` (default `ceil(2 fwhm) + 1`) around the start position
@@ -218,12 +219,13 @@ from `rms` (ADU, read and sky noise), else from the [`Background`](@ref) map `bk
 robust scatter of the box border. Pixels at or above `saturation` are excluded (the wings of
 saturated stars are fitted; flag `saturated`). The position covariance is (JᵀWJ)⁻¹ scaled by
 χ²_red if larger than 1 (`scale_errors`). The models are integrated over the pixels with
-`oversample`² sub-samples.
+`oversample`² sub-samples. Fits whose FWHM collapses below `minfwhm` pixels get status `:narrow`
+(non-stellar spikes; on real frames these are the fits that otherwise end with `:maxiter`).
 """
 function fit_psf(img::AbstractMatrix, x::Real, y::Real; model::Symbol=:gaussian, fwhm::Real=3.0,
                  r::Union{Nothing,Integer}=nothing, bkg::Union{Nothing,Background}=nothing, gain::Real=1.0,
                  rms::Union{Nothing,Real}=nothing, saturation::Real=Inf, oversample::Integer=3,
-                 scale_errors::Bool=true, maxiter::Integer=100)
+                 scale_errors::Bool=true, maxiter::Integer=100, minfwhm::Real=1.0)
     np = _npar(model)
     model === :trail && throw(ArgumentError("use fit_trail for trailed sources"))
     R = r === nothing ? ceil(Int, 2fwhm) + 1 : r
@@ -248,6 +250,7 @@ function fit_psf(img::AbstractMatrix, x::Real, y::Real; model::Symbol=:gaussian,
         params[4], params[5] = exp(p[4]), 1 + exp(p[5])
         fw = 2params[4] * sqrt(2^(1 / params[5]) - 1)
     end
+    status != :edge && isfinite(fw) && fw < minfwhm && (status = :narrow)
     PSFFit(p[1], p[2], C[1, 1], C[1, 2], C[2, 2], p[3], _sqrtvar(C[3, 3]), p[end], fw, model, params, χr, n, sat, status)
 end
 

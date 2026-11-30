@@ -1,0 +1,447 @@
+# Plate reduction (M4): standard coordinates of Gaia reference stars as a function of pixel
+# position, fitted by generalised least squares with per-star 2×2 covariances (Gaia, propagated and
+# projected, plus PSF position errors mapped through the plate) and an additive error floor
+# estimated by maximum likelihood. Polynomial plate models (linear six-constant, quadratic, cubic)
+# with optional radial-distortion, magnitude, colour and differential-colour-refraction terms;
+# outlier rejection on the Mahalanobis distance; model selection by BIC. Target positions with
+# full covariance.
+
+const PLATE_BASES = (:linear, :quadratic, :cubic)
+const PLATE_TERMS = (:radial, :mag, :color, :dcr)
+
+"""Solar Gaia colour BP−RP (Casagrande & VandenBerg 2018: 0.82), the default colour of asteroids."""
+const SOLAR_BP_RP = 0.82
+
+_nbase(base::Symbol) = base === :linear ? 3 : base === :quadratic ? 6 : base === :cubic ? 10 :
+                       throw(ArgumentError("unknown plate model $base (use :linear, :quadratic or :cubic)"))
+_nterm(t::Symbol) = t === :radial ? 1 : t === :mag ? 2 : t === :color ? 2 : t === :dcr ? 1 :
+                    throw(ArgumentError("unknown plate term $t (use :radial, :mag, :color or :dcr)"))
+
+function _base_columns!(row, base, u, v)
+    row[1] = 1.0; row[2] = u; row[3] = v
+    if base !== :linear
+        row[4] = u * u; row[5] = u * v; row[6] = v * v
+    end
+    if base === :cubic
+        row[7] = u^3; row[8] = u^2 * v; row[9] = u * v^2; row[10] = v^3
+    end
+    row
+end
+
+function _param_names(base, terms)
+    b = ["1", "u", "v", "u²", "uv", "v²", "u³", "u²v", "uv²", "v³"][1:_nbase(base)]
+    names = vcat(["xi:" * s for s in b], ["eta:" * s for s in b])
+    for t in terms
+        t === :radial && push!(names, "radial k")
+        t === :mag && append!(names, ["xi:mag", "eta:mag"])
+        t === :color && append!(names, ["xi:color", "eta:color"])
+        t === :dcr && push!(names, "dcr")
+    end
+    names
+end
+
+"""
+    PlateSolution
+
+Result of [`fit_plate`](@ref). Standard coordinates (arcsec) about (`ra0`, `dec0`) are modelled as
+polynomials of the normalised pixel coordinates `u = (x − x0)/norm`, `v = (y − y0)/norm` (separate
+coefficients for xi and eta) plus optional terms:
+- `:radial`: k ρ² (ξ', η')/R², with (ξ', η') = linear part of the match applied to the pixel offsets
+  from `radial_center` (the optical axis; default the pixel reference point), ρ² = ξ'² + η'², R = `radius`,
+- `:mag`: (G − `mag_ref`) per coordinate (magnitude equation),
+- `:color`: (BP−RP − `color_ref`) per coordinate,
+- `:dcr`: d (BP−RP − `color_ref`) tan z (sin q, cos q), one coefficient along the direction to the
+  zenith (zenith distance `zd` and parallactic angle `q` at the field centre).
+
+Fields: `base`, `terms`, `names`, `coef`, `cov` (parameter covariance), `floor` (additive error
+per coordinate, arcsec, REML estimate), `refs` (indices into `match.pairs` used),
+`rejected` (indices rejected as outliers), `residuals` (n×2, catalogue − plate, arcsec), `rms` (per
+coordinate, arcsec), `chi2`, `dof`, `bic`, `zeropoint` (G = zeropoint − 2.5 log10 flux, NaN without
+fluxes), `comparison` (all candidate models: base, terms, k, bic, floor, rms, n), the geometry
+(`ra0`, `dec0`, `x0`, `y0`, `norm`, `radius`, `radial_center`, `linear` 2×2 pixel→arcsec of the match),
+and `match`.
+"""
+struct PlateSolution
+    base::Symbol
+    terms::Vector{Symbol}
+    names::Vector{String}
+    coef::Vector{Float64}
+    cov::Matrix{Float64}
+    floor::Float64
+    refs::Vector{Int}
+    rejected::Vector{Int}
+    residuals::Matrix{Float64}
+    rms::Float64
+    chi2::Float64
+    dof::Int
+    bic::Float64
+    zeropoint::Float64
+    mag_ref::Float64
+    color_ref::Float64
+    zd::Float64
+    q::Float64
+    ra0::Float64
+    dec0::Float64
+    x0::Float64
+    y0::Float64
+    norm::Float64
+    radius::Float64
+    radial_center::NTuple{2,Float64}
+    linear::Matrix{Float64}
+    comparison::Vector{NamedTuple}
+    match::PlateMatch
+end
+
+function Base.show(io::IO, s::PlateSolution)
+    t = isempty(s.terms) ? "" : "+" * join(s.terms, "+")
+    @printf(io, "PlateSolution(%s%s, %d refs, %d rejected, rms=%.3f″, floor=%.3f″, χ²/dof=%.2f)",
+            s.base, t, length(s.refs), length(s.rejected), s.rms, s.floor, s.chi2 / max(s.dof, 1))
+end
+
+# ------------------------------------------------------------------------------------------------ data
+
+"""Per-reference data for the plate fit."""
+struct _RefData
+    u::Vector{Float64}
+    v::Vector{Float64}
+    y::Matrix{Float64}            # n×2 catalogue standard coordinates (arcsec)
+    C::Vector{Matrix{Float64}}    # 2×2 known covariance (arcsec²): Gaia + mapped PSF errors
+    xa::Vector{Float64}           # linear-plate offsets from the radial centre (for :radial)
+    ya::Vector{Float64}
+    mag::Vector{Float64}
+    color::Vector{Float64}
+end
+
+_pixcov(d) = hasproperty(d, :var_x) ? [d.var_x d.cov_xy; d.cov_xy d.var_y] : zeros(2, 2)
+
+function _refdata(m::PlateMatch, sources, stars, idx, norm, L, rc)
+    n = length(idx)
+    u, v, xa, ya = zeros(n), zeros(n), zeros(n), zeros(n)
+    y = zeros(n, 2)
+    C = Vector{Matrix{Float64}}(undef, n)
+    mag, color = zeros(n), zeros(n)
+    for (k, pk) in enumerate(idx)
+        i, j = m.pairs[pk]
+        s = stars[j]
+        s isa StarPosition || throw(ArgumentError("fit_plate needs StarPositions (use propagate)"))
+        x, yy = _xy(sources[i])
+        u[k], v[k] = (x - m.x0) / norm, (yy - m.y0) / norm
+        t = tangent(s, m.ra0, m.dec0)
+        y[k, 1], y[k, 2] = t.xi, t.eta
+        Cp = _pixcov(sources[i])
+        C[k] = t.cov + L * Cp * L'
+        xa[k], ya[k] = L * [x - rc[1], yy - rc[2]]
+        mag[k] = s.phot_g_mean_mag
+        color[k] = s.bp_rp
+    end
+    _RefData(u, v, y, C, xa, ya, mag, color)
+end
+
+"""Design rows (2×k) of one star."""
+function _design(base, terms, u, v, xa, ya, mag, color, geo)
+    nb = _nbase(base)
+    k = 2nb + sum(_nterm, terms; init=0)
+    X = zeros(2, k)
+    row = zeros(nb)
+    _base_columns!(row, base, u, v)
+    X[1, 1:nb] .= row
+    X[2, nb+1:2nb] .= row
+    c = 2nb
+    for t in terms
+        if t === :radial
+            r2 = (xa^2 + ya^2) / geo.radius^2
+            X[1, c+1] = xa * r2; X[2, c+1] = ya * r2
+            c += 1
+        elseif t === :mag
+            X[1, c+1] = mag - geo.mag_ref; X[2, c+2] = mag - geo.mag_ref
+            c += 2
+        elseif t === :color
+            X[1, c+1] = color - geo.color_ref; X[2, c+2] = color - geo.color_ref
+            c += 2
+        else # :dcr
+            f = (color - geo.color_ref) * tand(geo.zd)
+            X[1, c+1] = f * sind(geo.q); X[2, c+1] = f * cosd(geo.q)
+            c += 1
+        end
+    end
+    X
+end
+
+# ------------------------------------------------------------------------------------------------ GLS
+
+"""GLS fit for a given floor s: returns (coef, cov, r (n×2), chi2, m2lnL, d2 (Mahalanobis²))."""
+function _gls(Xs, D::_RefData, sel, s)
+    n = length(sel)
+    k = size(Xs[1], 2)
+    A = zeros(2n, k)
+    b = zeros(2n)
+    Ws = Vector{Matrix{Float64}}(undef, n)
+    logdet_sum = 0.0
+    for (m, i) in enumerate(sel)
+        V = D.C[i] + (s^2 + 1e-12) * I            # jitter: sources without covariances
+        F = cholesky(Symmetric(V); check=false)
+        issuccess(F) || return nothing
+        logdet_sum += logdet(F)
+        Linv = inv(F.L)                       # whitening: Linv * V * Linv' = I
+        Ws[m] = Linv
+        A[2m-1:2m, :] .= Linv * Xs[i]
+        b[2m-1:2m] .= Linv * D.y[i, :]
+    end
+    Q = qr(A)
+    coef = Q \ b
+    R = Q.R
+    Rinv = inv(UpperTriangular(R))
+    cov = Rinv * Rinv'
+    r = zeros(n, 2)
+    d2 = zeros(n)
+    for (m, i) in enumerate(sel)
+        ri = D.y[i, :] - Xs[i] * coef
+        r[m, :] .= ri
+        w = Ws[m] * ri
+        d2[m] = sum(abs2, w)
+    end
+    chi2 = sum(d2)
+    m2lnL = chi2 + logdet_sum + 2n * log(2π)
+    # restricted likelihood (REML): + log det(XᵀWX), removes the bias of the ML floor estimate
+    m2lnL_reml = m2lnL + 2 * sum(log ∘ abs, diag(R))
+    (; coef, cov=Matrix(Symmetric(cov)), r, chi2, m2lnL, m2lnL_reml, d2)
+end
+
+"""GLS with the floor s fitted by restricted maximum likelihood (REML; grid in log s, golden-section
+refinement), or fixed if `floorspec` is a number."""
+function _gls_ml(Xs, D, sel, floorspec)
+    floorspec isa Real && return (_gls(Xs, D, sel, Float64(floorspec)), Float64(floorspec))
+    f0 = _gls(Xs, D, sel, 0.0)
+    rms = sqrt(sum(abs2, f0.r) / length(f0.r))
+    smax = max(5rms, 1e-6)
+    grid = vcat(0.0, exp.(range(log(1e-4 * smax), log(smax); length=40)))
+    vals = [(g = _gls(Xs, D, sel, s); g === nothing ? Inf : g.m2lnL_reml) for s in grid]
+    k = argmin(vals)
+    lo, hi = grid[max(k - 1, 1)], grid[min(k + 1, end)]
+    φ = (sqrt(5) - 1) / 2
+    a, b = lo, hi
+    c, d = b - φ * (b - a), a + φ * (b - a)
+    fc, fd = _gls(Xs, D, sel, c).m2lnL_reml, _gls(Xs, D, sel, d).m2lnL_reml
+    for _ in 1:40
+        if fc < fd
+            b, d, fd = d, c, fc
+            c = b - φ * (b - a); fc = _gls(Xs, D, sel, c).m2lnL_reml
+        else
+            a, c, fc = c, d, fd
+            d = a + φ * (b - a); fd = _gls(Xs, D, sel, d).m2lnL_reml
+        end
+    end
+    s = (a + b) / 2
+    vals[k] < min(fc, fd) && (s = grid[k])
+    (_gls(Xs, D, sel, s), s)
+end
+
+"""Robust fit: iteratively drop the worst star while its Mahalanobis distance exceeds the
+threshold, up to `maxreject` of the stars."""
+function _robust(Xs, D, sel, floorspec, thr, maxreject)
+    sel = copy(sel)
+    rejected = Int[]
+    nmax = floor(Int, maxreject * length(sel))
+    while true
+        g, s = _gls_ml(Xs, D, sel, floorspec)
+        dmax, kmax = findmax(g.d2)
+        if dmax > thr && length(rejected) < nmax && length(sel) > 3
+            push!(rejected, sel[kmax])
+            deleteat!(sel, kmax)
+        else
+            return g, s, sel, rejected
+        end
+    end
+end
+
+# ------------------------------------------------------------------------------------------------ driver
+
+function _subsets(terms)
+    out = [Symbol[]]
+    for t in terms
+        out = vcat(out, [vcat(o, t) for o in out])
+    end
+    out
+end
+
+"""
+    fit_plate(match, sources, stars; refs=nothing, fwhm=nothing, models=(:linear, :quadratic, :cubic),
+              terms=(), select_terms=true, time=nothing, site=nothing, atmosphere=Atmosphere(),
+              floor=:fit, kappa=3.0, maxreject=0.2, minratio=3.0, radial_center=nothing) -> PlateSolution
+
+Plate reduction against Gaia for the pairs of a [`PlateMatch`](@ref) (from [`match_gaia`](@ref)
+with the same `sources` and `stars`; `stars` must be [`StarPosition`](@ref)s at the epoch of the
+frame).
+
+Reference stars: `refs` (indices into `match.pairs`), by default [`select_reference`](@ref) with
+`fwhm` (default: median `fwhm` of the sources). Each star contributes its Gaia position covariance
+(projected with [`tangent`](@ref)) plus its pixel covariance (PSF fit) mapped with the linear part
+of the match; an additive error floor per coordinate (`floor=:fit`: restricted maximum likelihood, REML; or a
+number in arcsec) absorbs centroiding errors not described by the PSF covariances (seeing, unresolved
+companions, …). The fit is generalised least squares with 2×2 weights.
+
+Models: every base in `models` combined with every subset of `terms` (or with all `terms` if
+`select_terms=false`), see [`PlateSolution`](@ref) for the terms. `:dcr` needs `time` (UTC
+`DateTime`; default: none) and `site`; the zenith distance and parallactic angle come from
+[`observed_place`](@ref) at the field centre. Stars without BP−RP are not used when colour terms
+are present. Candidates with fewer than `minratio` equations per parameter are skipped.
+`radial_center` (pixels) is the centre of the radial distortion, normally the image centre.
+
+Procedure: outlier rejection (stars with Mahalanobis distance above the 2-D equivalent of `kappa`
+σ, one at a time, at most `maxreject` of the stars) with the most complex admissible candidate;
+selection of the model with the lowest BIC (−2 ln L + k ln N, k including the floor) on the
+remaining stars; final rejection and fit with the selected model starting again from all
+references.
+"""
+function fit_plate(m::PlateMatch, sources, stars; refs=nothing, fwhm=nothing, models=PLATE_BASES, terms=(),
+                   select_terms::Bool=true, time=nothing, site=nothing, atmosphere::Atmosphere=Atmosphere(),
+                   floor=:fit, kappa::Real=3.0, maxreject::Real=0.2, minratio::Real=3.0, radial_center=nothing)
+    floor === :fit || floor isa Real || throw(ArgumentError("floor must be :fit or a number (arcsec)"))
+    terms = collect(Symbol, terms)
+    foreach(_nterm, terms)
+    foreach(_nbase, models)
+    if refs === nothing
+        fw = fwhm
+        if fw === nothing
+            ws = [d.fwhm for d in sources if hasproperty(d, :fwhm) && isfinite(d.fwhm)]
+            isempty(ws) && throw(ArgumentError("give `fwhm` or `refs` (sources have no fwhm)"))
+            fw = median(ws)
+        end
+        refs = select_reference(m, sources, stars; fwhm=fw)
+    end
+    refs = collect(Int, refs)
+    needs_color = any(in((:color, :dcr)), terms)
+    needs_color && filter!(k -> isfinite(stars[m.pairs[k][2]].bp_rp), refs)
+    :mag in terms && filter!(k -> isfinite(stars[m.pairs[k][2]].phot_g_mean_mag), refs)
+    length(refs) >= 4 || error("fit_plate: only $(length(refs)) reference stars")
+
+    L = m.affine[:, 1:2]
+    xy = [_xy(sources[m.pairs[k][1]]) for k in refs]
+    norm = max(maximum(abs(p[1] - m.x0) for p in xy), maximum(abs(p[2] - m.y0) for p in xy), 1.0)
+    rc = radial_center === nothing ? (m.x0, m.y0) : (Float64(radial_center[1]), Float64(radial_center[2]))
+    D = _refdata(m, sources, stars, refs, norm, L, rc)
+    radius = norm * m.scale
+
+    # geometry for :mag, :color, :dcr
+    mag_ref = :mag in terms ? median(D.mag) : 0.0
+    color_ref = needs_color ? median(D.color) : 0.0
+    zd, q = NaN, NaN
+    if :dcr in terms
+        (time isa DateTime && site isa Site) || throw(ArgumentError(":dcr needs `time` (DateTime) and `site`"))
+        ra_c, dec_c = pixel_to_sky(m, m.x0, m.y0)
+        o = observed_place(ra_c, dec_c, time, site; atmosphere)
+        zd = o.zd
+        q = rad2deg(ERFA.hd2pa(deg2rad(o.ha), deg2rad(o.dec), deg2rad(site.lat)))
+    end
+    geo = (; radius, mag_ref, color_ref, zd, q)
+
+    zeropoint = let f = [_brightness(sources[m.pairs[k][1]]) for k in refs]
+        ok = [x !== nothing && x > 0 for x in f]
+        any(ok) ? median(D.mag[ok] .+ 2.5 .* log10.(Float64.(f[ok]))) : NaN
+    end
+
+    # candidates
+    cands = [(base=b, terms=t) for b in models for t in (select_terms ? _subsets(terms) : [terms])]
+    nref = length(refs)
+    k_of(c) = 2_nbase(c.base) + sum(_nterm, c.terms; init=0) + (floor === :fit)
+    admissible = filter(c -> 2nref >= minratio * k_of(c), cands)
+    isempty(admissible) && error("fit_plate: too few reference stars ($nref) for the candidate models")
+    thr = -2 * log(_erfc_scalar(kappa / sqrt(2)))          # χ²(2 dof) quantile equivalent to kappa σ
+    design(c) = [_design(c.base, c.terms, D.u[i], D.v[i], D.xa[i], D.ya[i], D.mag[i], D.color[i], geo)
+                 for i in 1:nref]
+    allsel = collect(1:nref)
+
+    cmax = admissible[argmax(map(k_of, admissible))]
+    _, _, clean, _ = _robust(design(cmax), D, allsel, floor, thr, maxreject)
+
+    comparison = NamedTuple[]
+    best, bestbic = nothing, Inf
+    for c in admissible
+        2length(clean) >= minratio * k_of(c) || continue
+        g, s = _gls_ml(design(c), D, clean, floor)
+        bic = g.m2lnL + k_of(c) * log(2length(clean))
+        rms = sqrt(sum(abs2, g.r) / max(2length(clean) - (k_of(c) - (floor === :fit)), 1))
+        push!(comparison, (base=c.base, terms=c.terms, k=k_of(c), bic=bic, floor=s, rms=rms, n=length(clean)))
+        bic < bestbic && ((best, bestbic) = (c, bic))
+    end
+
+    Xs = design(best)
+    g, s, sel, rej = _robust(Xs, D, allsel, floor, thr, maxreject)
+    kfit = k_of(best)
+    dof = 2length(sel) - (kfit - (floor === :fit))
+    rms = sqrt(sum(abs2, g.r) / max(dof, 1))
+    bic = g.m2lnL + kfit * log(2length(sel))
+    PlateSolution(best.base, best.terms, _param_names(best.base, best.terms), g.coef, g.cov, s,
+                  refs[sel], refs[rej], g.r, rms, g.chi2, dof, bic, zeropoint, mag_ref, color_ref, zd, q,
+                  m.ra0, m.dec0, m.x0, m.y0, norm, radius, rc, Matrix(L), comparison, m)
+end
+
+_erfc_scalar(x) = 1 - _erf(x)
+
+# ------------------------------------------------------------------------------------------------ targets
+
+"""
+    solve_target(sol::PlateSolution, x, y; pixcov=zeros(2, 2), mag=nothing, flux=nothing,
+                 color=SOLAR_BP_RP, include_floor=true) -> NamedTuple
+    solve_target(sol::PlateSolution, fit::Union{PSFFit,TrailFit}; kw...)
+
+Astrometric position of a target measured at pixel (`x`, `y`) with pixel covariance `pixcov`
+(px²): `ra`, `dec` (degrees, ICRS astrometric for the viewpoint of the propagated stars), `xi`,
+`eta` (arcsec), `cov_tangent` (2×2 arcsec²) and `cov` (2×2 arcsec² in (α*, δ)), the ADES
+uncertainties `rmsRA` (α*), `rmsDec` (arcsec) and correlation `rmsCorr`.
+
+The covariance combines the plate-parameter covariance at the target, the pixel covariance mapped
+through the plate, and (if `include_floor`) the fitted error floor, which describes the
+unmodelled per-source scatter of the reference stars and applies to the target as well.
+
+The magnitude term needs the target's G magnitude: `mag`, else from `flux` and the reference-star
+zero point. Colour terms use `color` (BP−RP; default solar, appropriate for most asteroids).
+"""
+function solve_target(sol::PlateSolution, x::Real, y::Real; pixcov::AbstractMatrix=zeros(2, 2), mag=nothing,
+                      flux=nothing, color::Real=SOLAR_BP_RP, include_floor::Bool=true)
+    u, v = (x - sol.x0) / sol.norm, (y - sol.y0) / sol.norm
+    xa, ya = _radial_offsets(sol, x, y)
+    g = 0.0
+    if :mag in sol.terms
+        if mag !== nothing
+            g = Float64(mag)
+        elseif flux !== nothing && flux > 0 && isfinite(sol.zeropoint)
+            g = sol.zeropoint - 2.5 * log10(flux)
+        else
+            throw(ArgumentError("the plate has a magnitude term: give `mag` or `flux`"))
+        end
+    end
+    geo = (; radius=sol.radius, mag_ref=sol.mag_ref, color_ref=sol.color_ref, zd=sol.zd, q=sol.q)
+    X = _design(sol.base, sol.terms, u, v, xa, ya, g, Float64(color), geo)
+    xi, eta = X * sol.coef
+    # pixel covariance through the local Jacobian of the fitted plate (numerical)
+    h = 1e-3
+    fp(xx, yy) = _design(sol.base, sol.terms, (xx - sol.x0) / sol.norm, (yy - sol.y0) / sol.norm,
+                         _radial_offsets(sol, xx, yy)..., g, Float64(color), geo) * sol.coef
+    J = hcat((fp(x + h, y) - fp(x - h, y)) ./ 2h, (fp(x, y + h) - fp(x, y - h)) ./ 2h)
+    C = X * sol.cov * X' + J * pixcov * J'
+    include_floor && (C += sol.floor^2 * I)
+    C = Matrix(Symmetric(C))
+    ra, dec = untangent(xi, eta, sol.ra0, sol.dec0)
+    Jt = _tangent_jacobian(ra, dec, sol.ra0, sol.dec0)
+    Cr = Jt \ C / Jt'
+    Cr = (Cr + Cr') / 2
+    sra, sdec = sqrt(Cr[1, 1]), sqrt(Cr[2, 2])
+    (; ra, dec, xi, eta, cov_tangent=C, cov=Cr, rmsRA=sra, rmsDec=sdec, rmsCorr=Cr[1, 2] / (sra * sdec))
+end
+
+_radial_offsets(sol, x, y) = Tuple(sol.linear * [x - sol.radial_center[1], y - sol.radial_center[2]])
+
+solve_target(sol::PlateSolution, f::Union{PSFFit,TrailFit}; kw...) =
+    solve_target(sol, f.x, f.y; pixcov=_pixcov(f), flux=f.flux, kw...)
+
+"""
+    plate_residuals(sol::PlateSolution) -> Vector{NamedTuple}
+
+Per reference star used in the fit: pair index `k`, source and star indices, residuals `dxi`,
+`deta` (catalogue − plate, arcsec).
+"""
+function plate_residuals(sol::PlateSolution)
+    [(k=k, source=sol.match.pairs[k][1], star=sol.match.pairs[k][2], dxi=sol.residuals[m, 1],
+      deta=sol.residuals[m, 2]) for (m, k) in enumerate(sol.refs)]
+end

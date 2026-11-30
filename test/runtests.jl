@@ -181,6 +181,19 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         # blended pair (star 8 + companion at 5 px) excluded: no simultaneous fit of blends yet
         keep = [hypot(i - stars[8][1], j - stars[8][2]) > 12 for i in 1:nx, j in 1:ny]
         @test std((res ./ σexp)[keep]) < 1.1
+        # hot pixels (away from the stars) are not detected; with sharplim=0 they are
+        hot = copy(img)
+        spikes = [(36, 63), (120, 30), (205, 128)]
+        for (i, j) in spikes
+            hot[i, j] += 5000
+        end
+        dh = detect(hot; bkg=b, fwhm=3.0, nsigma=5)
+        @test length(dh) == length(d1) && all(found(dh, s) for s in stars[1:30])
+        d0 = detect(hot; bkg=b, fwhm=3.0, nsigma=5, sharplim=0)
+        @test all(found(d0, (i, j)) for (i, j) in spikes)
+        # a spike fitted as a star collapses: status :narrow
+        f = fit_psf(hot, 120.0, 30.0; fwhm=3.0, bkg=b, gain=gain)
+        @test f.status == :narrow
     end
 
     @testset "PSF and trail fits" begin
@@ -405,6 +418,133 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         @test length(select_reference(m, dets, pos; fwhm=20.0)) < length(refs)
         flagged = [merge(d, (saturated=true,)) for d in dets]
         @test isempty(select_reference(m, flagged, pos; fwhm=4.0))
+    end
+
+    @testset "plate reduction" begin
+        stars = read_catalog(joinpath(@__DIR__, "data", "gaia_alma_field.tsv"))
+        t = DateTime(2026, 10, 12, 21, 19, 5)
+        site = Site(14.9494, 51.1346, 211.0)
+        pos = propagate(stars, t)
+        ra0, dec0 = 23.2205, 29.8228
+        nx, ny = 2400, 1600
+        # truth: standard coordinates as a function of pixel position and colour; stars get
+        # Gaia-error + floor realisations and PSF noise growing with magnitude
+        function makefield(; scale=0.6, θ=20.0, radial=0.0, colorterm=(0.0, 0.0), dcr=0.0, zd=40.0, q=30.0,
+                           floor=0.03, seed=1, outliers=Int[], shift=0.6)
+            rng = MersenneTwister(seed)
+            L = scale .* [cosd(θ) -sind(θ); sind(θ) cosd(θ)]
+            R = hypot(nx, ny) / 2 * scale
+            function sky(x, y, c)
+                v = L * [x - nx / 2, y - ny / 2]
+                v = v .* (1 + radial * sum(abs2, v) / R^2)
+                v .+ collect(colorterm) .* (c - 1) .+ dcr * (c - 1) * tand(zd) .* [sind(q), cosd(q)] .+ [20.0, -30.0]
+            end
+            function pix(xi, eta, c)
+                p = L \ ([xi, eta] .- [20.0, -30.0]) .+ [nx / 2, ny / 2]
+                for _ in 1:20
+                    J = hcat((sky(p[1] + 0.01, p[2], c) .- sky(p[1] - 0.01, p[2], c)) ./ 0.02,
+                             (sky(p[1], p[2] + 0.01, c) .- sky(p[1], p[2] - 0.01, c)) ./ 0.02)
+                    p .-= J \ (sky(p..., c) .- [xi, eta])
+                end
+                p
+            end
+            dets = NamedTuple[]
+            for s in pos
+                tp = tangent(s, ra0, dec0)
+                c = isfinite(s.bp_rp) ? s.bp_rp : 1.0
+                g = cholesky(Symmetric(tp.cov + floor^2 * I + 1e-12I)).L * randn(rng, 2)
+                p = pix(tp.xi + g[1], tp.eta + g[2], c)
+                (1 <= p[1] <= nx && 1 <= p[2] <= ny) || continue
+                σp = 0.02 + 0.13 * 10^(0.2 * (s.phot_g_mean_mag - 16))
+                push!(dets, (x=p[1] + σp * randn(rng), y=p[2] + σp * randn(rng),
+                             flux=10^(-0.4 * (s.phot_g_mean_mag - 20)), var_x=σp^2, cov_xy=0.0, var_y=σp^2,
+                             fwhm=4.0, status=:ok, saturated=false, edge=false))
+            end
+            for k in outliers
+                dets[k] = merge(dets[k], (x=dets[k].x + shift,))
+            end
+            dets, sky
+        end
+        sel(sol) = (sol.base, sol.terms)
+
+        dets, sky = makefield()
+        m = match_gaia(dets, pos, ra0, dec0)
+        sol = fit_plate(m, dets, pos)
+        @test sel(sol) == (:linear, Symbol[])
+        @test length(sol.comparison) == 3
+        @test 0.015 < sol.floor < 0.045
+        @test 0.7 < sol.chi2 / sol.dof < 1.3
+        @test length(sol.refs) + length(sol.rejected) == length(select_reference(m, dets, pos; fwhm=4.0))
+        @test all(isfinite, sol.residuals) && size(sol.residuals, 1) == length(sol.refs)
+        @test length(plate_residuals(sol)) == length(sol.refs)
+        @test isfinite(sol.zeropoint) && abs(sol.zeropoint - 20) < 0.01   # flux = 10^(−0.4 (G − 20))
+        # fixed floor; refs given explicitly
+        sol2 = fit_plate(m, dets, pos; floor=0.03, refs=sol.refs)
+        @test sol2.floor == 0.03 && sel(sol2) == (:linear, Symbol[])
+        @test_throws ArgumentError fit_plate(m, dets, pos; floor=:ml)
+        @test_throws ArgumentError fit_plate(m, dets, pos; terms=(:dcr,))           # needs time and site
+        @test_throws ArgumentError fit_plate(m, dets, pos; models=(:quartic,))
+
+        # radial distortion: linear+radial or cubic selected
+        dets, sky = makefield(radial=2e-3)
+        m = match_gaia(dets, pos, ra0, dec0)
+        sol = fit_plate(m, dets, pos; terms=(:radial,), radial_center=(nx / 2, ny / 2))
+        @test sel(sol) == (:linear, [:radial])
+        k = sol.coef[findfirst(==("radial k"), sol.names)]
+        ktrue = 2e-3 * (sol.radius / (hypot(nx, ny) / 2 * 0.6))^2      # normalised to R = sol.radius
+        @test abs(k - ktrue) < 4 * sqrt(sol.cov[end, end])
+        @test sel(fit_plate(m, dets, pos)) == (:cubic, Symbol[])
+
+        # colour term, and DCR along the real zenith direction
+        dets, sky = makefield(colorterm=(0.05, -0.03))
+        m = match_gaia(dets, pos, ra0, dec0)
+        sol = fit_plate(m, dets, pos; terms=(:color,))
+        @test sel(sol) == (:linear, [:color])
+        ic = findfirst(==("xi:color"), sol.names)
+        @test all(abs.(sol.coef[ic:ic+1] .- [0.05, -0.03]) .< 4 .* sqrt.(diag(sol.cov)[ic:ic+1]))
+        rc, dc = pixel_to_sky(m, m.x0, m.y0)
+        o = observed_place(rc, dc, t, site)
+        qpa = rad2deg(ERFA.hd2pa(deg2rad(o.ha), deg2rad(o.dec), deg2rad(site.lat)))
+        dets, sky = makefield(dcr=0.15, zd=o.zd, q=qpa)
+        m = match_gaia(dets, pos, ra0, dec0)
+        sol = fit_plate(m, dets, pos; terms=(:dcr,), time=t, site=site)
+        @test sel(sol) == (:linear, [:dcr])
+        @test abs(sol.zd - o.zd) < 0.1 && abs(sol.q - qpa) < 0.5
+        @test abs(sol.coef[end] - 0.15) < 4 * sqrt(sol.cov[end, end])
+        # geometry: parallactic angle has the sign of the hour angle; zd from the spherical triangle
+        @test sign(qpa) == sign(mod(o.ha + 180, 360) - 180)
+        @test cosd(o.zd) ≈ sind(site.lat) * sind(o.dec) + cosd(site.lat) * cosd(o.dec) * cosd(o.ha) atol = 1e-6
+
+        # outliers are rejected
+        dets, sky = makefield(outliers=[5, 17, 33], shift=0.8)
+        m = match_gaia(dets, pos, ra0, dec0)
+        sol = fit_plate(m, dets, pos)
+        bad = [findfirst(==(k), first.(m.pairs)) for k in (5, 17, 33)]
+        @test all(in(sol.rejected), filter(!isnothing, bad))
+        @test length(sol.rejected) <= 4
+
+        # target: PSF fit method, ADES fields, Monte Carlo coverage of the covariance
+        dets, sky = makefield(seed=2)
+        m = match_gaia(dets, pos, ra0, dec0)
+        sol = fit_plate(m, dets, pos)
+        ft = PSFFit(800.0, 500.0, 0.0025, 0.0, 0.0025, 1e4, 100.0, 0.0, 4.0, :gaussian, zeros(5), 1.0, 100, false, :ok)
+        r = solve_target(sol, ft)
+        @test r.rmsRA > sol.floor && r.rmsDec > sol.floor && abs(r.rmsCorr) < 1
+        @test all(untangent(r.xi, r.eta, ra0, dec0) .≈ (r.ra, r.dec))
+        @test r.cov ≈ r.cov_tangent rtol = 1e-3          # tangent point close to the target
+        d2 = Float64[]
+        for seed in 1:60
+            dets, sky = makefield(; seed=100 + seed, radial=1e-3)
+            m = match_gaia(dets, pos, ra0, dec0)
+            sol = fit_plate(m, dets, pos; terms=(:radial,), radial_center=(nx / 2, ny / 2))
+            rng = MersenneTwister(seed)
+            xt, yt = 150.0, 1450.0
+            truth = sky(xt, yt, SOLAR_BP_RP) .+ 0.03 .* randn(rng, 2)
+            r = solve_target(sol, xt + 0.05randn(rng), yt + 0.05randn(rng); pixcov=0.0025 * I(2))
+            e = [r.xi, r.eta] .- truth
+            push!(d2, e' * (r.cov_tangent \ e))
+        end
+        @test 1.5 < mean(d2) < 2.6                       # χ²(2): mean 2
     end
 
     if get(ENV, "TYCHO_NETWORK_TESTS", "false") == "true"

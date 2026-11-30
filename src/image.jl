@@ -148,7 +148,7 @@ end
 
 """
     detect(img; bkg=background(img), fwhm=3.0, nsigma=5.0, minsep=fwhm, border=2,
-           saturation=Inf, passes=1, gain=1.0) -> Vector{Detection}
+           saturation=Inf, passes=1, gain=1.0, sharplim=0.15) -> Vector{Detection}
 
 Source detection with a matched filter: the background-subtracted image is convolved with a
 normalised Gaussian of the given `fwhm` (pixels); local maxima of the filtered image whose
@@ -156,17 +156,23 @@ signal-to-noise (filtered value / (rms Σk²)) exceeds `nsigma` and that are the
 `minsep` pixels are detections. Pixels within `border` of the edge are skipped; non-finite pixels
 count as background. Sorted by `flux`, brightest first. Refine positions with [`fit_psf`](@ref).
 
+Single-pixel spikes (hot pixels, single-pixel cosmic-ray hits) are rejected: a source whose brightest pixel
+exceeds the mean of its four neighbours by more than a factor 1/`sharplim` (all above background)
+is dropped unless it is saturated. A Gaussian star with FWHM 1.5 px has a neighbour ratio of 0.3,
+so the default 0.15 keeps all but strongly undersampled stars; `sharplim=0` disables the test.
+
 With `passes=2` the detections of the first pass are fitted with a Gaussian PSF ([`fit_psf`](@ref),
 `gain` in e⁻/ADU) and subtracted, and the residual image is searched again: this finds fainter
 stars on the wings of brighter ones (which give no separate maximum in the filtered image).
 """
 function detect(img::AbstractMatrix; bkg::Background=background(img), fwhm::Real=3.0, nsigma::Real=5.0,
-                minsep::Real=fwhm, border::Integer=2, saturation::Real=Inf, passes::Integer=1, gain::Real=1.0)
-    out = _detect(img, bkg, fwhm, nsigma, minsep, border, saturation)
+                minsep::Real=fwhm, border::Integer=2, saturation::Real=Inf, passes::Integer=1, gain::Real=1.0,
+                sharplim::Real=0.15)
+    out = _detect(img, bkg, fwhm, nsigma, minsep, border, saturation, sharplim)
     for _ in 2:passes
         fits = [fit_psf(img, d.x, d.y; fwhm=fwhm, bkg=bkg, gain=gain, saturation=saturation) for d in out]
         res = subtract_psf(img, filter(f -> f.status === :ok, fits))
-        new = _detect(res, bkg, fwhm, nsigma, minsep, border, saturation)
+        new = _detect(res, bkg, fwhm, nsigma, minsep, border, saturation, sharplim)
         # keep new sources that are not residuals of known ones (at least minsep away)
         new = filter(n -> all(o -> hypot(o.x - n.x, o.y - n.y) > max(minsep, 1.0), out), new)
         isempty(new) && break
@@ -175,7 +181,7 @@ function detect(img::AbstractMatrix; bkg::Background=background(img), fwhm::Real
     out
 end
 
-function _detect(img, bkg, fwhm, nsigma, minsep, border, saturation)
+function _detect(img, bkg, fwhm, nsigma, minsep, border, saturation, sharplim)
     nx, ny = size(img)
     d = [isfinite(img[i, j]) ? img[i, j] - bkg.level[i, j] : 0.0 for i in 1:nx, j in 1:ny]
     σk = fwhm / (2 * sqrt(2 * log(2)))
@@ -207,13 +213,18 @@ function _detect(img, bkg, fwhm, nsigma, minsep, border, saturation)
         x, y = i + dx, j + dy
         flux = 0.0
         peak = -Inf
+        ip, jp = i, j
         sat = false
         R2 = ceil(Int, ra)
         for jj in max(1, j - R2):min(ny, j + R2), ii in max(1, i - R2):min(nx, i + R2)
             hypot(ii - x, jj - y) <= ra || continue
             flux += d[ii, jj]
-            peak = max(peak, d[ii, jj])
+            d[ii, jj] > peak && ((peak, ip, jp) = (d[ii, jj], ii, jj))
             isfinite(img[ii, jj]) && img[ii, jj] >= saturation && (sat = true)
+        end
+        if sharplim > 0 && !sat && 1 < ip < nx && 1 < jp < ny && peak > 0
+            neigh = (d[ip-1, jp] + d[ip+1, jp] + d[ip, jp-1] + d[ip, jp+1]) / 4
+            neigh < sharplim * peak && continue                      # hot pixel / cosmic-ray hit
         end
         edge = min(x - 1, y - 1, nx - x, ny - y) < 2fwhm
         push!(out, Detection(x, y, s, peak, flux, sat, edge))

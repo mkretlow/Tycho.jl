@@ -19,6 +19,11 @@ Milestone M3: gnomonic projection ([`tangent`](@ref)), FITS input (extension, [`
 and header metadata ([`frame_info`](@ref)), matching to Gaia with an affine plate
 ([`match_gaia`](@ref)) and reference-star selection ([`select_reference`](@ref)).
 
+Milestone M4: plate reduction by generalised least squares with Gaia and PSF covariances, a REML
+error floor, polynomial models with radial, magnitude, colour and DCR terms, outlier rejection
+and BIC model selection ([`fit_plate`](@ref)); target positions with ADES uncertainties
+([`solve_target`](@ref)).
+
 Not affiliated with the Tycho Tracker software.
 """
 module Tycho
@@ -41,6 +46,7 @@ export tangent, untangent, readfits, header_value, frame_pointing, frame_scale, 
        frame_gain, frame_saturation, frame_info
 export PlateMatch, match_gaia, nmatch, select_reference, field_radius,
        pixel_to_tangent, tangent_to_pixel, pixel_to_sky, sky_to_pixel
+export PlateSolution, fit_plate, solve_target, plate_residuals, SOLAR_BP_RP
 
 include("constants.jl")
 include("time.jl")
@@ -53,5 +59,6 @@ include("psf.jl")
 include("tangent.jl")
 include("header.jl")
 include("match.jl")
+include("plate.jl")
 
 end
