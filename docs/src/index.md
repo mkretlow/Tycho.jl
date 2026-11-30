@@ -16,6 +16,7 @@ Named after Tycho Brahe. Not affiliated with the Tycho Tracker software.
 | FITS input and header metadata, tangent plane, matching | [`readfits`](@ref), [`frame_info`](@ref), [`tangent`](@ref), [`match_gaia`](@ref) | [Matching to Gaia](@ref) |
 | Plate models, error floor, model selection, target position | [`fit_plate`](@ref), [`solve_target`](@ref) | [Plate reduction](@ref) |
 | ADES records, ADES PSV/XML and MPC 80-column files | [`ades_record`](@ref), [`write_astrometry`](@ref) | [ADES output](@ref) |
+| Blind solutions as a start for matching | [`solve_field`](@ref), [`nova_solve`](@ref), [`TanWCS`](@ref) | [Blind solving (astrometry.net)](@ref) |
 
 File output goes through [ADES.jl](https://github.com/mkretlow/ADES.jl) (`using ADES` loads the
 extension).
@@ -50,7 +51,8 @@ write_astrometry("390.psv", [rec]; context=["observatory" => ["mpcCode" => "XXX"
 
 ## Status
 
-Milestones M1–M5 of the plan are implemented (catalogue, measurement, matching, plate
-reduction, ADES output); M6 (astrometry.net extension) is open. On real
+Milestones M1–M6 of the plan are implemented (catalogue, measurement, matching, plate
+reduction, ADES output, blind solving through astrometry.net; the latter tested only with mock
+solvers so far). On real
 frames of a 0.4 m telescope the O−C against JPL Horizons is 0.02″ (across the motion) to 0.05″
 (along the motion) for a G = 14 asteroid; see [Validation on real data](@ref).

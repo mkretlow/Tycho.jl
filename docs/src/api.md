@@ -90,3 +90,15 @@ ades_record
 ades_data
 write_astrometry
 ```
+
+## WCS and blind solvers
+
+```@docs
+TanWCS
+read_wcs
+read_header_file
+wcs_pixel_to_sky
+wcs_scale
+solve_field
+nova_solve
+```

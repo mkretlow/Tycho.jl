@@ -403,6 +403,14 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         m = match_gaia([(d.x, d.y) for d in dets[o]], pos, ra0, dec0)
         @test platediff(m, A) < 0.15
         @test field_radius(nx, ny, 0.4778) ≈ hypot(nx, ny) / 2 * 0.4778 * 1.2 / 3600
+        # start from an (imperfect) WCS instead of the candidate search
+        dets, truth, A = field(0.4778, 63.0, true; seed=6)
+        Lw = A[:, 1:2] * [cosd(0.3) -sind(0.3); sind(0.3) cosd(0.3)] .* 1.004    # 0.3° and 0.4 % off
+        crpix = [nx / 2, ny / 2] .- A[:, 1:2] \ A[:, 3]
+        w = TanWCS(Tuple(crpix), (ra0, dec0), Lw ./ 3600)
+        mw = match_gaia(dets, pos, w)
+        @test mw.method == :wcs && platediff(mw, A) < 0.15 && all(truth[i] == j for (i, j) in mw.pairs)
+        @test nmatch(mw) == count(>(0), truth)
 
         # reference selection
         dets, truth, A = field(0.4778, 0.0, false; seed=5, keep=1.0, nspur=0)
@@ -607,6 +615,93 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         probs = @test_logs (:warn,) match_mode=:any write_astrometry(joinpath(dir, "b.psv"), [r];
                                                                    context=["observatory" => ["mpcCode" => "XXX"]])
         @test !isempty(probs) && isfile(joinpath(dir, "b.psv"))
+    end
+
+    @testset "WCS and blind solvers" begin
+        cd0 = [-1.3e-4 2.0e-6; 1.9e-6 1.3e-4]                      # degrees/px, flipped
+        a = zeros(4, 4); b = zeros(4, 4)
+        a[3, 1] = 2e-6; a[2, 2] = -1e-6; a[1, 4] = 3e-9; b[1, 3] = 1.5e-6; b[4, 1] = -2e-9
+        w = TanWCS((1024.5, 768.5), (150.1, 2.3), cd0, a, b, zeros(0, 0), zeros(0, 0))
+        @test wcs_scale(w) ≈ sqrt(abs(det(cd0))) * 3600
+        for (x, y) in ((1024.5, 768.5), (10.0, 20.0), (2000.0, 1500.0))
+            @test all(isapprox.(wcs_sky_to_pixel(w, wcs_pixel_to_sky(w, x, y)...), (x, y); atol=1e-6))
+        end
+        @test all(wcs_pixel_to_sky(w, 1024.5, 768.5) .≈ (150.1, 2.3))
+        # SIP: u + Σ a uᵖvᑫ applied before CD
+        u, v = 300.0, -200.0
+        uu = u + 2e-6u^2 - 1e-6u * v + 3e-9v^3
+        vv = v + 1.5e-6v^2 - 2e-9u^3
+        xi, eta = cd0 * [uu, vv] .* 3600
+        @test all(wcs_pixel_to_sky(w, 1024.5 + u, 768.5 + v) .≈ untangent(xi, eta, 150.1, 2.3))
+        # header-only FITS file round trip, the way astrometry.net writes it
+        cards = Any["CTYPE1" => "RA---TAN-SIP", "CTYPE2" => "DEC--TAN-SIP", "CRPIX1" => 1024.5, "CRPIX2" => 768.5,
+                    "CRVAL1" => 150.1, "CRVAL2" => 2.3, "CD1_1" => cd0[1, 1], "CD1_2" => cd0[1, 2],
+                    "CD2_1" => cd0[2, 1], "CD2_2" => cd0[2, 2], "A_ORDER" => 3, "A_2_0" => 2e-6, "A_1_1" => -1e-6,
+                    "A_0_3" => 3e-9, "B_ORDER" => 3, "B_0_2" => 1.5e-6, "B_3_0" => -2e-9, "IMAGEW" => 2048,
+                    "COMMENT1" => "it's a test", "LOGIC" => true]
+        dir = mktempdir()
+        f = T._write_header_file(joinpath(dir, "t.wcs"), cards)
+        @test filesize(f) % 2880 == 0
+        h = read_header_file(f)
+        @test h["IMAGEW"] == 2048 && h["CTYPE1"] == "RA---TAN-SIP" && h["COMMENT1"] == "it's a test" && h["LOGIC"] === true
+        w2 = read_wcs(h)
+        @test w2.cd == cd0 && w2.a == a && w2.b == b && w2.crpix == w.crpix
+        @test all(wcs_pixel_to_sky(w2, 100.0, 1700.0) .≈ wcs_pixel_to_sky(w, 100.0, 1700.0))
+        @test read_wcs(Dict("CTYPE1" => "RA---ZEA", "CTYPE2" => "DEC--ZEA")) === nothing
+        wr = read_wcs(Dict{String,Any}("CTYPE1" => "RA---TAN", "CTYPE2" => "DEC--TAN", "CRPIX1" => 1, "CRPIX2" => 1,
+                                       "CRVAL1" => 10.0, "CRVAL2" => 20.0, "CDELT1" => -1e-4, "CDELT2" => 1e-4, "CROTA2" => 30.0))
+        @test wr.cd ≈ [-1e-4*cosd(30) -1e-4*sind(30); -1e-4*sind(30) 1e-4*cosd(30)]
+
+        # solve_field with a mock program: records its arguments and writes the .wcs file
+        mock = joinpath(dir, "solve-field-mock")
+        write(mock, """
+        #!/bin/sh
+        echo "\$@" > "$dir/args.txt"
+        out=""; prev=""
+        for a in "\$@"; do [ "\$prev" = "--dir" ] && out="\$a"; prev="\$a"; done
+        img="\$(basename "\$prev")"
+        [ "\$img" = "nosolve.fits" ] && exit 1
+        cp "$f" "\$out/\${img%.*}.wcs"
+        """)
+        chmod(mock, 0o755)
+        img = joinpath(dir, "frame.fits"); write(img, "dummy")
+        ws = solve_field(img; program=mock, scale=0.48, ra=150.0, dec=2.0, radius=1.0, downsample=2)
+        @test ws isa TanWCS && ws.cd == cd0
+        args = read(joinpath(dir, "args.txt"), String)
+        @test occursin("--scale-low 0.432", args) && occursin("--ra 150.0 --dec 2.0 --radius 1.0", args) &&
+              occursin("--downsample 2", args) && occursin("--tweak-order 2", args)
+        bad = joinpath(dir, "nosolve.fits"); write(bad, "dummy")
+        @test (@test_logs (:warn,) solve_field(bad; program=mock)) === nothing
+        @test_throws ErrorException solve_field(img; program="no-such-solver-xyz")
+
+        # nova.astrometry.net client with a fake HTTP layer
+        @test_throws ErrorException nova_solve(img; apikey="k")              # before `using JSON`
+        @eval using JSON
+        calls = String[]
+        bodies = Dict{String,Any}()
+        njob = Ref(0)
+        function fake(url; method="GET", body=nothing, headers=Pair{String,String}[], timeout=300)
+            push!(calls, url)
+            body === nothing || (bodies[url] = body isa AbstractString ? body : String(copy(body)))
+            endswith(url, "/api/login") && return """{"status": "success", "session": "S123"}"""
+            endswith(url, "/api/upload") && return """{"status": "success", "subid": 77}"""
+            endswith(url, "/api/submissions/77") && return (njob[] += 1) < 2 ? """{"jobs": []}""" : """{"jobs": [null, 4242]}"""
+            endswith(url, "/api/jobs/4242") && return """{"status": "success"}"""
+            endswith(url, "/wcs_file/4242") && return read(f, String)
+            error("unexpected URL $url")
+        end
+        wn = nova_solve(img; apikey="my key", scale=0.48, ra=150.0, dec=2.0, radius=1.0, http=fake, sleep_fn=_ -> nothing,
+                        url="https://example.invalid")
+        @test wn isa TanWCS && wn.cd == cd0
+        @test occursin("my%20key", bodies["https://example.invalid/api/login"])
+        up = bodies["https://example.invalid/api/upload"]
+        @test occursin("\"session\":\"S123\"", up) && occursin("filename=\"frame.fits\"", up) &&
+              occursin("\"publicly_visible\":\"n\"", up) && occursin("scale_lower", up) && occursin("dummy", up)
+        @test count(endswith("/api/submissions/77"), calls) == 2
+        failing(url; kw...) = endswith(url, "/api/jobs/4242") ? """{"status": "failure"}""" : fake(url; kw...)
+        njob[] = 5
+        @test nova_solve(img; apikey="k", http=failing, sleep_fn=_ -> nothing, url="https://example.invalid") === nothing
+        @test_throws ArgumentError nova_solve(img; apikey="", http=fake)
     end
 
     if get(ENV, "TYCHO_NETWORK_TESTS", "false") == "true"

@@ -27,6 +27,10 @@ and BIC model selection ([`fit_plate`](@ref)); target positions with ADES uncert
 Milestone M5: ADES records ([`ades_record`](@ref)) and ADES PSV / XML / MPC 80-column files
 through the ADES.jl extension ([`write_astrometry`](@ref)).
 
+Milestone M6: TAN-SIP world coordinate systems ([`TanWCS`](@ref)), blind solutions with a local
+astrometry.net ([`solve_field`](@ref)) or the nova.astrometry.net API (JSON extension,
+[`nova_solve`](@ref)), and matching started from a WCS.
+
 Not affiliated with the Tycho Tracker software.
 """
 module Tycho
@@ -51,6 +55,7 @@ export PlateMatch, match_gaia, nmatch, select_reference, field_radius,
        pixel_to_tangent, tangent_to_pixel, pixel_to_sky, sky_to_pixel
 export PlateSolution, fit_plate, solve_target, plate_residuals, SOLAR_BP_RP
 export AstrometryRecord, ades_record, ades_data, write_astrometry
+export TanWCS, read_wcs, read_header_file, wcs_pixel_to_sky, wcs_sky_to_pixel, wcs_scale, solve_field, nova_solve
 
 include("constants.jl")
 include("time.jl")
@@ -65,5 +70,6 @@ include("header.jl")
 include("match.jl")
 include("plate.jl")
 include("ades.jl")
+include("wcs.jl")
 
 end

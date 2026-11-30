@@ -373,8 +373,14 @@ function match_gaia(dets, stars, ra0::Real, dec0::Real; scale::Union{Nothing,Rea
                               "($ncand candidates); check pointing, scale, the star list and `tol`")
 
     L, t, _ = best
-    s = sqrt(abs(L[1, 1] * L[2, 2] - L[1, 2] * L[2, 1]))
     A = [L[1, 1] L[1, 2] t[1]; L[2, 1] L[2, 2] t[2]]
+    _refine(A, P, Q, Float64(ra0), Float64(dec0), x0, y0; tol, minradius, maxradius, maxiter, method=used, ncand)
+end
+
+"""Iterative mutual-nearest-neighbour cross-match with affine fits and a shrinking radius, from the
+start affine `A` (pixel offsets from (x0, y0) → standard coordinates in arcsec)."""
+function _refine(A, P, Q, ra0, dec0, x0, y0; tol, minradius, maxradius, maxiter, method, ncand)
+    s = sqrt(abs(A[1, 1] * A[2, 2] - A[1, 2] * A[2, 1]))
     r = (maxradius === nothing ? 3 * tol : Float64(maxradius)) * s       # arcsec
     rmin = minradius * s
     gQall = _Grid(Q, r)
@@ -402,8 +408,7 @@ function match_gaia(dets, stars, ra0::Real, dec0::Real; scale::Union{Nothing,Rea
     flipped = det(Lin) < 0
     LF = flipped ? Lin * [-1.0 0.0; 0.0 1.0] : Lin
     rotation = mod(atand(LF[2, 1] - LF[1, 2], LF[1, 1] + LF[2, 2]), 360.0)
-    PlateMatch(Float64(ra0), Float64(dec0), x0, y0, A, pairs, R, rms, sqrt(abs(det(Lin))),
-               rotation, flipped, used, ncand)
+    PlateMatch(ra0, dec0, x0, y0, A, pairs, R, rms, sqrt(abs(det(Lin))), rotation, flipped, method, ncand)
 end
 
 # ------------------------------------------------------------------------------------------------ reference stars
