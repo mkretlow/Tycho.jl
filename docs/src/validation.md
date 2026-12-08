@@ -75,6 +75,15 @@ meridian).
   not reliable: Alma gave an unphysical BP−RP = 2.5 ± 0.3, because Z_X changes almost linearly
   with time and any O−C drift in time (timing along the motion, ephemeris rate) enters the slope.
   Several nights or two filters are needed [Guo2023, Jiang2026](@citep).
+- Filtered CMOS camera on a 2 m telescope: (202421) 2005 UQ513 with TTT3 (Teide, Y68; QHY600 3×3, 0.192″/px,
+  Lum filter), 2026-12-05, 10 × 300 s, z = 26° → 17°, ~90 references per frame (local script in
+  the user's project). The forced `:dcr` fits give d = 0.092 ± 0.002″/mag (Gaia DR3) and
+  0.088 ± 0.003 (DR4): about half the clear-filter value, as expected for a band without the blue
+  end. The free colour coefficients follow the zenith direction: (c_ξ, c_η) = d (Z_X, Z_Y) with the
+  same d (χ²/dof 0.97), and the instrumental part is a ≤ 0.006″/mag (marginal). Target positions
+  with the calibrated law (prior mode, BP−RP 1.11 ± 0.10) differ from the reduction with a free
+  colour term by ≤ 5 mas per frame and < 1.5 mas in the mean of 10 frames, against single-frame
+  errors of 26 mas.
 
 ## Focal length
 

@@ -30,4 +30,14 @@ fits = measure(img, dets; bkg, gain=1.5, fwhm=3.0)         # PSFFit: x, y, covar
 trail = fit_trail(img, 512.3, 488.9; length=14.0, angle=32.0, gain=1.5)
 ```
 
+Differential colour refraction, best practice: always fit with a colour or DCR term
+(`terms=(:radial, :mag, :color)` or `dcr=DCRCalibration(...)`) and give `solve_target` the target
+colour. In a single frame the free colour term absorbs DCR (both are linear in BP−RP along a
+direction that is nearly constant across the field), so in rich fields at moderate zenith distance
+both give the same positions to a few mas. A calibrated law per telescope and filter
+(`dcr_mode=:prior`) is the robust default: sparse fields, large zenith distances, clear filters
+and targets with unusual colours need it. A plain six-constant plate leaves the DCR bias in the
+target: up to ~0.1″ for a clear filter at z = 60°. See the manual, *Plate reduction → Free colour
+term or DCR model?*
+
 Tycho.jl is not affiliated with the Tycho Tracker software by Daniel Parrott.

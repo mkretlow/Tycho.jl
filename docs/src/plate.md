@@ -71,6 +71,49 @@ references a calibration is preferable. Calibrations come from sequences of the 
 range of hour angles [Lu2025](@citep); a routine for this is planned. The refraction itself can
 be computed from the atmosphere and the passband [Stone1996](@citep); this is not used yet.
 
+### Free colour term or DCR model?
+
+DCR always has to be corrected; the question is whether the free `:color` term is enough. Over a
+small field tan z and q are nearly constant, so in one frame the DCR of a star is, to first order,
+
+    Δξ = d Z_X (c − c_ref),   Δη = d Z_Y (c − c_ref),   (Z_X, Z_Y) = tan z (sin q, cos q),
+
+which is exactly the form of the `:color` term, Δξ = c_ξ (c − c_ref), Δη = c_η (c − c_ref), with
+c_ξ = d Z_X and c_η = d Z_Y. A single frame cannot separate the two. The colour term absorbs DCR,
+and [`solve_target`](@ref) removes the target's DCR when it is called with the target's `color`.
+
+Over a sequence the two can be told apart: DCR follows the zenith direction, instrumental colour
+effects (chromatic aberration, colour-dependent PSF) do not. Fit the per-frame colour coefficients
+as (c_ξ, c_η) = a + d (Z_X, Z_Y): `a` is the instrumental part, d the DCR. On all real sequences
+so far (see [Validation on real data](validation.md#Differential-colour-refraction)) d agreed with
+the forced `:dcr` fit and a was small (≤ 0.02″/mag, mostly ≤ 0.006): the colour term that BIC keeps
+is mainly refraction.
+
+A free colour term (or free `:dcr`) is sufficient when all of these hold:
+
+- many references with a wide colour range in each frame (otherwise the term is noisy, or BIC drops
+  it and DCR stays uncorrected);
+- moderate zenith distance (tan z ≲ 1; at large z the DCR varies across the field and becomes
+  non-linear in colour);
+- a moderately broad or filtered passband (a clear filter needs a c² term);
+- a target colour within the colour range of the references (no extrapolation);
+- the plate model has a colour or DCR term at all. A plain six-constant plate leaves the full bias
+  d tan z (c_target − mean reference colour) in the target, e.g. 0.18 × 1.73 × 0.4 ≈ 0.12″ for a
+  solar-coloured asteroid observed through a clear filter at z = 60°. It is systematic and changes
+  with hour angle.
+
+Recommended practice:
+
+- always include `:color` or `:dcr` in `terms` (or pass `dcr=cal`) and call `solve_target` with the
+  target colour and `sigma_color`;
+- calibrate a [`DCRCalibration`](@ref) once per telescope, camera and filter, from sequences over
+  a range of zenith directions, and use it with `dcr_mode=:prior` as the default. It costs no free
+  parameter per frame, is constrained to the zenith direction, allows non-linear colour laws and is
+  the robust choice for sparse fields, low altitudes and unusual target colours;
+- in rich, high-altitude fields the free colour term and the calibrated law give the same target
+  positions to a few mas. Use this as a check, together with the a + d Z test for instrumental
+  colour terms.
+
 ## Weights and the error floor
 
 Each reference star contributes a 2×2 covariance: its Gaia position covariance at the epoch,
