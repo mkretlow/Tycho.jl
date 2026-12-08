@@ -12,8 +12,10 @@ motions in mas/yr (`pmra` = μα* = μα cos δ), radial velocity in km/s. Uncer
 units (`ra_error` is for α*), correlation coefficients dimensionless. Missing values are `NaN`
 (parallax and proper motions of two-parameter solutions, radial velocities of most stars).
 
-`params_solved` is Gaia's `astrometric_params_solved` (3 = two-parameter, 31 = five-parameter,
-95 = six-parameter solution); see [`nparams`](@ref).
+`params_solved` is Gaia's solution code (DR3 `astrometric_params_solved`, DR4
+`astrometric_params`: 3 = two-parameter, 31 = five-parameter, 95 = six-parameter solution; other
+codes, e.g. DR4 non-single-star solutions 2015 and 2079, give `nparams = 0`; DR4 stars flagged
+`unreliable_astrometry` are stored with code 0); see [`nparams`](@ref).
 """
 struct GaiaStar
     source_id::Int64
@@ -52,7 +54,7 @@ const GAIA_FIELDS = fieldnames(GaiaStar)
 """
     nparams(star::GaiaStar) -> Int
 
-Number of astrometric parameters of the Gaia solution: 2, 5 or 6 (0 if unknown).
+Number of astrometric parameters of the Gaia solution: 2, 5 or 6 (0 if unknown or not usable).
 """
 nparams(s::GaiaStar) = s.params_solved == 3 ? 2 : s.params_solved == 31 ? 5 :
                        s.params_solved == 95 ? 6 : 0
@@ -64,19 +66,30 @@ end
 
 # ------------------------------------------------------------------------------------------------ releases, services
 
-"""Release metadata: TAP table, VizieR catalogue, reference epoch (used when a service omits it)."""
+"""
+Release metadata: TAP table, VizieR catalogue (`nothing`: TAP only), reference epoch (used when a
+service omits it), TAP column of the solution code, an optional TAP flag column, and the services
+that serve the release, in the order tried by `service = :auto`. Stars with the flag set (DR4
+`unreliable_astrometry`) are kept for matching and blend checks but get `params_solved = 0`, which
+keeps them out of the reference stars. Services checked 2026-12-08: ARI serves only DR4 (its DR3
+tables were removed after the DR4 release), ESA both, VizieR (CfA, CDS) DR3 only.
+"""
 const RELEASES = Dict(
-    :DR3 => (table = "gaiadr3.gaia_source", vizier = "I/355/gaiadr3", epoch = 2016.0),
+    :DR3 => (table = "gaiadr3.gaia_source", vizier = "I/355/gaiadr3", epoch = 2016.0,
+             params = "astrometric_params_solved", unreliable = nothing,
+             services = (:esa, :vizier, :vizier_cds)),
+    :DR4 => (table = "gaiadr4.gaia_source", vizier = nothing, epoch = 2017.5,
+             params = "astrometric_params", unreliable = "unreliable_astrometry",
+             services = (:ari, :esa)),
 )
 
-"""Query services in the order tried by `service = :auto`."""
+"""Query services (which releases each serves: `RELEASES[release].services`)."""
 const SERVICES = Dict(
     :ari => (kind = :tap, url = "https://gaia.ari.uni-heidelberg.de/tap/sync"),
     :esa => (kind = :tap, url = "https://gea.esac.esa.int/tap-server/tap/sync"),
     :vizier => (kind = :vizier, url = "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv"),
     :vizier_cds => (kind = :vizier, url = "https://vizier.cds.unistra.fr/viz-bin/asu-tsv"),
 )
-const SERVICE_ORDER = (:ari, :esa, :vizier, :vizier_cds)
 
 """VizieR (I/355) column for each [`GaiaStar`](@ref) field (`ref_epoch` is not a VizieR column)."""
 const VIZIER_COLUMNS = Dict(
@@ -104,10 +117,18 @@ cachedir() = get(ENV, "TYCHO_CACHE", joinpath(homedir(), ".cache", "Tycho.jl"))
                cachedir=cachedir(), maxrows=200_000, timeout=300) -> Vector{GaiaStar}
 
 Gaia sources within `radius` (degrees) of (`ra`, `dec`) (degrees, ICRS), brighter than `maglim` in
-G, at the catalogue reference epoch (2016.0 for DR3), sorted by G.
+G, at the catalogue reference epoch (2016.0 for DR3, 2017.5 for DR4), sorted by G.
+
+`release` is `:DR3` (default) or `:DR4`. DR4 is served by the TAP services only (no VizieR
+catalogue yet). DR4 stars flagged `unreliable_astrometry` and stars with non-single-star solutions
+(solution codes 2015, 2079, without five-parameter astrometry in `gaia_source`) are kept for
+matching and blend checks but have no usable solution (`nparams = 0`), so they are not used as
+reference stars. DR4 G magnitudes are about 0.017 mag fainter than DR3 (relevant only for the
+plate zero point and the `:mag` term, which are fitted per frame).
 
 `service` is one of `:ari` (ARI Heidelberg TAP), `:esa` (ESA Gaia archive TAP), `:vizier` (CfA
-VizieR mirror), `:vizier_cds`, or `:auto` (try them in this order). Results are cached under
+VizieR mirror), `:vizier_cds`, or `:auto`: try the services of the release in order (DR3: ESA,
+VizieR CfA, VizieR CDS; DR4: ARI, ESA). Results are cached under
 `cachedir` keyed by release, cone and magnitude limit; `cache=false` forces a new query (and does
 not write the cache). A query returning more than `maxrows` rows raises an error rather than
 silently truncating the field: reduce the radius or set `maglim`.
@@ -122,7 +143,10 @@ function gaia_query(ra::Real, dec::Real, radius::Real; maglim::Real=Inf, release
     ra = mod(Float64(ra), 360.0)
     file = joinpath(cachedir, "gaia", _cache_key(release, ra, dec, radius, maglim) * ".tsv")
     cache && isfile(file) && return read_catalog(file)
-    services = service == :auto ? SERVICE_ORDER : (service,)
+    avail = RELEASES[release].services
+    service == :auto || !haskey(SERVICES, service) || service in avail ||
+        throw(ArgumentError("Gaia $release is not available from $service (use one of $(join(avail, ", ")))"))
+    services = service == :auto ? avail : (service,)
     errors = String[]
     for s in services
         haskey(SERVICES, s) || throw(ArgumentError("unknown service $s"))
@@ -156,7 +180,8 @@ function _query_service(s, release, ra, dec, radius, maglim, maxrows, timeout)
     svc = SERVICES[s]
     rel = RELEASES[release]
     if svc.kind == :tap
-        cols = join(GAIA_FIELDS[[f != :params_solved for f in GAIA_FIELDS]], ", ") * ", astrometric_params_solved"
+        cols = join(GAIA_FIELDS[[f != :params_solved for f in GAIA_FIELDS]], ", ") * ", " * rel.params
+        rel.unreliable === nothing || (cols *= ", " * rel.unreliable)
         q = "SELECT $cols FROM $(rel.table) WHERE 1=CONTAINS(POINT('ICRS',ra,dec)," *
             @sprintf("CIRCLE('ICRS',%.9f,%.9f,%.9f))", ra, dec, radius)
         isfinite(maglim) && (q *= @sprintf(" AND phot_g_mean_mag < %.4f", maglim))
@@ -164,8 +189,8 @@ function _query_service(s, release, ra, dec, radius, maglim, maxrows, timeout)
                       "MAXREC" => string(maxrows + 1), "QUERY" => q])
         text = _http(svc.url; method="POST", body=body, timeout=timeout,
                      headers=["Content-Type" => "application/x-www-form-urlencoded"])
-        stars = _parse_table(text, ',', Dict(f => (f == :params_solved ? "astrometric_params_solved" : string(f))
-                                              for f in GAIA_FIELDS), rel.epoch)
+        stars = _parse_table(text, ',', Dict(f => (f == :params_solved ? rel.params : string(f))
+                                              for f in GAIA_FIELDS), rel.epoch; flag=rel.unreliable)
     else
         cols = join((VIZIER_COLUMNS[f] for f in GAIA_FIELDS if f != :ref_epoch), ",")
         args = ["-source" => rel.vizier, "-c" => @sprintf("%.9f %+.9f", ra, dec),
@@ -204,7 +229,8 @@ _num(s) = (x = tryparse(Float64, strip(s)); x === nothing ? NaN : x)
 Parse a delimited table with a header row into `GaiaStar`s. `names` maps fields to column names.
 VizieR asu-tsv: comment lines (`#`), then the header, a units line and a dashes line.
 """
-function _parse_table(text::AbstractString, delim::Char, names::Dict, default_epoch; vizier=false)
+function _parse_table(text::AbstractString, delim::Char, names::Dict, default_epoch; vizier=false,
+                      flag=nothing)
     lines = split(text, '\n'; keepempty=false)
     i = findfirst(l -> !isempty(strip(l)) && !startswith(l, '#'), lines)
     i === nothing && return GaiaStar[]
@@ -213,6 +239,8 @@ function _parse_table(text::AbstractString, delim::Char, names::Dict, default_ep
     for (f, c) in col
         c === nothing && throw(ErrorException("column $(names[f]) missing in the Gaia response"))
     end
+    flagcol = flag === nothing ? nothing : findfirst(==(flag), header)
+    flag === nothing || flagcol !== nothing || throw(ErrorException("column $flag missing in the Gaia response"))
     first_data = vizier ? i + 3 : i + 1
     stars = GaiaStar[]
     sizehint!(stars, max(0, length(lines) - first_data + 1))
@@ -227,6 +255,9 @@ function _parse_table(text::AbstractString, delim::Char, names::Dict, default_ep
             f == :ref_epoch ? (haskey(col, :ref_epoch) ? _num(p[col[f]]) : default_epoch) :
             f == :params_solved ? something(tryparse(Int, strip(p[col[f]])), 0) :
             _num(p[col[f]])
+        end
+        if flagcol !== nothing && lowercase(strip(p[flagcol])) in ("1", "true", "t")
+            vals = map((f, v) -> f == :params_solved ? 0 : v, GAIA_FIELDS, vals)
         end
         push!(stars, GaiaStar(vals...))
     end

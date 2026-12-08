@@ -63,9 +63,10 @@ meridian).
 - A forced one-parameter `:dcr` term gives d = 0.184 ± 0.001 and 0.179 ± 0.002″/mag (weighted
   means; frame-to-frame scatter 0.008 and 0.021). With ~250 references a single frame determines d
   to 0.004–0.02″/mag.
-- Calibrations over each night (per-star residual slopes against the zenith direction, after Lu
-  et al. 2025): R(c) = −0.173 c + 0.007 c² (Dagmar) and −0.211 c + 0.014 c² (Alma), in arcsec per
-  unit tan z. Lu et al. found −0.189 c + 0.022 c² for an 0.8 m telescope with a CCD and clear filter.
+- Calibrations over each night (per-star residual slopes against the zenith direction, after
+  [Lu2025](@citet)): R(c) = −0.173 c + 0.007 c² (Dagmar) and −0.211 c + 0.014 c² (Alma), in arcsec
+  per unit tan z. Lu et al. found −0.189 c + 0.022 c² for an 0.8 m telescope with a CCD and clear
+  filter.
 - Target positions with the calibrated law (`dcr=cal`, prior mode, solar colour) differ from the
   production reduction with a free colour term by ≤ 6 mas; the O−C statistics are unchanged.
   With many references per frame the free colour term already corrects DCR for a solar-coloured
@@ -73,7 +74,7 @@ meridian).
 - A target colour from the slope of its O−C against the zenith direction within one night is
   not reliable: Alma gave an unphysical BP−RP = 2.5 ± 0.3, because Z_X changes almost linearly
   with time and any O−C drift in time (timing along the motion, ephemeris rate) enters the slope.
-  Several nights or two filters are needed (Guo et al. 2023; Jiang et al. 2026).
+  Several nights or two filters are needed [Guo2023, Jiang2026](@citep).
 
 ## Focal length
 

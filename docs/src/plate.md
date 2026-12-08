@@ -27,23 +27,23 @@ An integer degree 1–5 is accepted as well (`models=1:5`). The default is `(:li
 | `:color` | 2 | colour term, (BP−RP − c_ref) per coordinate |
 | `:dcr` | 0–2 | differential colour refraction along the direction to the zenith, see below |
 
-`c_ref` is solar BP−RP (0.82) by default (`color_ref`; `:median` uses the references' median).
+`c_ref` is solar BP−RP (0.82, [Casagrande2018](@cite)) by default (`color_ref`; `:median` uses the references' median).
 
 ## Differential colour refraction
 
 Blue light is refracted more than red, so stars of different colour are displaced against each
 other towards the zenith by an amount proportional to tan z. With Gaia BP−RP as the colour index
-the displacement of a source is R(c) tan z along the zenith direction (Monet et al. 1992; Lin et
-al. 2020; Lu et al. 2025). Tycho.jl evaluates the zenith direction per star as
+the displacement of a source is R(c) tan z along the zenith direction
+[Monet1992, Lin2020, Lu2025](@citep). Tycho.jl evaluates the zenith direction per star as
 (Z_X, Z_Y) = tan z (sin q, cos q), from the observed hour angle and declination of the field
 centre (`time`, `site`, `atmosphere`).
 
-Size: with a clear filter R changes by about 0.1–0.19″ per magnitude of BP−RP (Guo et al. 2023:
-−96 to −119 mas/mag; Lu et al. 2025: R = −0.1893 c + 0.0215 c² for an 0.8 m telescope and CCD),
-in Cousins I by only 5–9 mas/mag. Asteroids span BP−RP ≈ 0.8–1.4 (Jiang et al. 2026), so
+Size: with a clear filter R changes by about 0.1–0.19″ per magnitude of BP−RP ([Guo2023](@citet):
+−96 to −119 mas/mag; [Lu2025](@citet): R = −0.1893 c + 0.0215 c² for an 0.8 m telescope and CCD),
+in Cousins I by only 5–9 mas/mag. Asteroids span BP−RP ≈ 0.8–1.4 [Jiang2026](@citep), so
 assuming the solar colour can shift a target by several tens of mas at z = 45° with a clear
 filter. SDSS found 10–20 mas systematics even through its filters when the colour term was left
-out.
+out [SDSSDR9Astrometry, Pier2003](@citep).
 
 The colour law can be fitted in each frame or taken from a calibration:
 
@@ -57,7 +57,7 @@ The colour law can be fitted in each frame or taken from a calibration:
 
 A [`DCRCalibration`](@ref) holds the polynomial R(c) of one telescope, camera and filter, an
 optional colour cut (R constant for redder sources, as SDSS uses in blue bands) and the relative
-scale uncertainty σ (default 0.05; temperature and pressure alone change R by about ±4 %):
+scale uncertainty σ (default 0.05; temperature and pressure alone change R by about ±4 %, [Monet1992](@cite)):
 
 ```julia
 cal = DCRCalibration([-0.1893, 0.0215]; sigma=0.05, label="0.8 m, clear, CCD")
@@ -68,11 +68,8 @@ A single frame constrains the colour law only through the colour spread of the r
 tan z. In a simulated frame at z = 50° with ~50 references the scale of the law was determined to
 only ±0.11 (±0.02″ per mag), so near the meridian, at small zenith distances or with few
 references a calibration is preferable. Calibrations come from sequences of the same field over a
-range of hour angles (Lu et al. 2025); a routine for this is planned.
-
-References: Monet et al. 1992, AJ 103, 638; Lin, Peng & Zheng 2020, MNRAS 498, 258; Guo et al.
-2023, MNRAS 525, 4999; Lu et al. 2025, MNRAS 542, 1056; Jiang et al. 2026, ApJ 1000, 259; SDSS DR9
-astrometry (https://www.sdss3.org/dr9/algorithms/astrometry.php).
+range of hour angles [Lu2025](@citep); a routine for this is planned. The refraction itself can
+be computed from the atmosphere and the passband [Stone1996](@citep); this is not used yet.
 
 ## Weights and the error floor
 
@@ -80,7 +77,7 @@ Each reference star contributes a 2×2 covariance: its Gaia position covariance 
 projected into the tangent plane, plus its PSF position covariance mapped through the plate, plus
 an additive *error floor* s² I. The floor absorbs scatter not described by the formal errors
 (seeing, unresolved companions, PSF variations) and is estimated by restricted maximum likelihood
-(REML), which, unlike plain maximum likelihood, does not underestimate it by ignoring the
+(REML, [Patterson1971](@cite)), which, unlike plain maximum likelihood, does not underestimate it by ignoring the
 degrees of freedom used by the plate constants. `floor=0.02` fixes it instead.
 
 ## Outliers and model selection
@@ -88,7 +85,7 @@ degrees of freedom used by the plate constants. `floor=0.02` fixes it instead.
 Outliers are rejected one at a time while the largest Mahalanobis distance exceeds the 2-D
 equivalent of `kappa` σ (default 3), at most `maxreject` of the stars. Every combination of
 `models` and subsets of `terms` is fitted on the clean set and the model with the lowest BIC
-(−2 ln L + k ln N, k including the floor) is chosen; `sol.comparison` lists all candidates.
+[Schwarz1978](@citep) (−2 ln L + k ln N, k including the floor) is chosen; `sol.comparison` lists all candidates.
 Candidates with fewer than `minratio` (3) equations per parameter are skipped. BIC is
 conservative: with ~80 reference stars a 0.8″ quartic distortion was not selected, with ~75 stars
 and 1.5″ it was; real frames with 300 references detect much smaller terms.

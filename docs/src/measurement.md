@@ -17,8 +17,9 @@ brighter stars.
 
 ## PSF fits
 
-[`fit_psf`](@ref) fits a pixel-integrated Gaussian, elliptical Gaussian or Moffat profile plus a
-constant background by Levenberg–Marquardt ([`levmar`](@ref)) with the noise model
+[`fit_psf`](@ref) fits a pixel-integrated Gaussian, elliptical Gaussian or Moffat [Moffat1969](@citep)
+profile plus a constant background by Levenberg–Marquardt [Levenberg1944, Marquardt1963](@citep)
+([`levmar`](@ref)) with the noise model
 σ² = σ_bg² + model/gain, model-based weights in a second pass, and saturated pixels excluded.
 The result, [`PSFFit`](@ref), carries the 2×2 position covariance (scaled by χ²_red when larger
 than 1), which the plate reduction propagates. Fits whose width collapses below `minfwhm` get the
@@ -26,6 +27,6 @@ status `:narrow`.
 
 ## Trailed sources
 
-[`fit_trail`](@ref) fits a Gaussian convolved with a line segment (Vereš et al. 2012): midpoint,
+[`fit_trail`](@ref) fits a Gaussian convolved with a line segment [Veres2012](@citep): midpoint,
 length, angle, flux, width and background. For uniform motion the midpoint is the position at
 mid-exposure.

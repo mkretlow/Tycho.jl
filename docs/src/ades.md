@@ -3,7 +3,7 @@
 ## Records
 
 [`ades_record`](@ref) turns a target position from [`solve_target`](@ref) into an
-[`AstrometryRecord`](@ref): the elements of an ADES optical observation as strings, because ADES
+[`AstrometryRecord`](@ref): the elements of an ADES [ADES](@citep) optical observation as strings, because ADES
 expresses precision by the number of digits.
 
 ```julia

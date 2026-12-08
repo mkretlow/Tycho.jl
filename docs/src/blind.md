@@ -2,11 +2,12 @@
 
 [`match_gaia`](@ref) needs only an approximate pointing; for frames without usable header
 coordinates (or with a wrong scale), a blind solution from [astrometry.net](https://astrometry.net)
-provides the start.
+[Lang2010](@citep) provides the start.
 
 ## World coordinate systems
 
-[`TanWCS`](@ref) holds a gnomonic WCS with optional SIP distortion (the form astrometry.net writes):
+[`TanWCS`](@ref) holds a gnomonic WCS [Greisen2002, Calabretta2002](@citep) with optional SIP
+distortion [Shupe2005](@citep) (the form astrometry.net writes):
 [`wcs_pixel_to_sky`](@ref) (and `wcs_sky_to_pixel`), [`wcs_scale`](@ref). [`read_wcs`](@ref)
 builds it from any header (CD matrix, or CDELT with PC or CROTA2; SIP `A/B/AP/BP`), and
 [`read_header_file`](@ref) reads the header-only `.wcs` files without FITSIO.

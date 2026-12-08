@@ -142,6 +142,40 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         key = T._cache_key(:DR3, 10.0, 20.0, 0.1, Inf)
         write_catalog(joinpath(dir, "gaia", key * ".tsv"), [barnard()])
         @test gaia_query(10.0, 20.0, 0.1; cachedir=dir, service=:nonexistent) == [barnard()]
+
+        # Gaia DR4: ESA TAP response (2026-12-08, 0.04° around RA 20.18, Dec +36.79): solution code
+        # column `astrometric_params`, flag `unreliable_astrometry` (ESA true/false, ARI 0/1/empty)
+        rel = T.RELEASES[:DR4]
+        @test rel.epoch == 2017.5 && rel.vizier === nothing && rel.params == "astrometric_params"
+        @test T.RELEASES[:DR3].params == "astrometric_params_solved" && T.RELEASES[:DR3].unreliable === nothing
+        dr4 = read(joinpath(@__DIR__, "data", "gaia_dr4_esa.csv"), String)
+        n4 = Dict(f => (f == :params_solved ? rel.params : string(f)) for f in T.GAIA_FIELDS)
+        s4 = T._parse_table(dr4, ',', n4, rel.epoch; flag=rel.unreliable)
+        @test length(s4) == 24 && all(s -> s.ref_epoch == 2017.5, s4)
+        @test count(s -> nparams(s) == 6, s4) == 21                       # 22 six-parameter, 1 flagged
+        @test count(s -> s.params_solved == 0, s4) == 1                   # unreliable_astrometry = true
+        @test count(s -> s.params_solved == 2015, s4) == 2 && all(s -> nparams(s) == 0, filter(s -> s.params_solved == 2015, s4))
+        flagged = only(filter(s -> s.params_solved == 0, s4))
+        @test isfinite(flagged.parallax) && isfinite(flagged.ra)          # kept for matching, not as reference
+        ari = replace(dr4, r",true(\r?)$"m => s",1\1", r",false(\r?)$"m => s",0\1")
+        @test ari != dr4
+        @test [s.params_solved for s in T._parse_table(ari, ',', n4, rel.epoch; flag=rel.unreliable)] ==
+              [s.params_solved for s in s4]
+        @test length(T._parse_table(dr4, ',', n4, rel.epoch)) == 24        # without flag handling
+        @test_throws ErrorException T._parse_table(dr4, ',', n4, rel.epoch; flag="no_such_flag")
+        # references: flagged and NSS stars are not selected (nparams = 0)
+        p4 = propagate(s4, DateTime(2026, 12, 5))
+        @test count(p -> p.nparams == 6, p4) == 21 && count(p -> p.nparams == 0, p4) == 3
+        # DR4 cache key differs from DR3; VizieR is not offered for DR4
+        @test T._cache_key(:DR4, 10.0, 20.0, 0.1, Inf) != T._cache_key(:DR3, 10.0, 20.0, 0.1, Inf)
+        @test startswith(T._cache_key(:DR4, 10.0, 20.0, 0.1, Inf), "DR4_")
+        @test_throws ArgumentError gaia_query(10.0, 20.0, 0.1; release=:DR4, service=:vizier, cachedir=dir, cache=false)
+        @test_throws ArgumentError gaia_query(10.0, 20.0, 0.1; release=:DR3, service=:ari, cachedir=dir, cache=false)
+        @test T.RELEASES[:DR3].services[1] == :esa && T.RELEASES[:DR4].services == (:ari, :esa)
+        @test all(s -> haskey(T.SERVICES, s), union(T.RELEASES[:DR3].services, T.RELEASES[:DR4].services))
+        key4 = T._cache_key(:DR4, 10.0, 20.0, 0.1, Inf)
+        write_catalog(joinpath(dir, "gaia", key4 * ".tsv"), s4)
+        @test gaia_query(10.0, 20.0, 0.1; release=:DR4, cachedir=dir) == s4   # cache round trip
     end
 
     @testset "image: background and detection" begin
@@ -780,12 +814,29 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
     if get(ENV, "TYCHO_NETWORK_TESTS", "false") == "true"
         @testset "network: Gaia services agree" begin
             dir = mktempdir()
-            a = gaia_query(56.75, 24.12, 0.1; maglim=15, service=:ari, cachedir=dir, cache=false)
+            a = gaia_query(56.75, 24.12, 0.1; maglim=15, service=:esa, cachedir=dir, cache=false)
             v = gaia_query(56.75, 24.12, 0.1; maglim=15, service=:vizier, cachedir=dir, cache=false)
             @test length(a) == length(v) > 10
             d = Dict(s.source_id => s for s in v)
             @test all(abs(s.ra - d[s.source_id].ra) < 1e-9 for s in a)
-            @test_throws T.TooManyRows gaia_query(280.0, -10.0, 0.3; service=:ari, maxrows=1000, cache=false)
+            @test_throws T.TooManyRows gaia_query(280.0, -10.0, 0.3; service=:esa, maxrows=1000, cache=false)
+        end
+        @testset "network: Gaia DR4 (ESA, ARI)" begin
+            dir = mktempdir()
+            e = gaia_query(20.18, 36.79, 0.04; release=:DR4, service=:esa, cachedir=dir, cache=false)
+            @test length(e) >= 20 && all(s -> s.ref_epoch == 2017.5, e)
+            @test any(s -> nparams(s) == 6, e)
+            a = try
+                gaia_query(20.18, 36.79, 0.04; release=:DR4, service=:ari, cachedir=dir, cache=false)
+            catch err
+                @warn "ARI DR4 query failed (service busy?)" err
+                nothing
+            end
+            if a !== nothing
+                @test Set(s.source_id for s in a) == Set(s.source_id for s in e)
+                d = Dict(s.source_id => s for s in e)
+                @test all(s.params_solved == d[s.source_id].params_solved for s in a)
+            end
         end
     end
 end

@@ -2,10 +2,11 @@
 
 ## Cone queries
 
-[`gaia_query`](@ref) returns the Gaia DR3 sources of a cone as [`GaiaStar`](@ref) records (all
-five astrometric parameters, their errors and ten correlations, radial velocity, G, BP−RP, RUWE),
-sorted by G. Services: ARI Heidelberg TAP (default first), the ESA Gaia archive, and VizieR
-mirrors; `service=:auto` tries them in turn. Results are cached as TSV files under
+[`gaia_query`](@ref) returns the Gaia DR3 [GaiaDR3](@citep) or DR4 sources of a cone as
+[`GaiaStar`](@ref) records (all five astrometric parameters, their errors and ten correlations,
+radial velocity, G, BP−RP, RUWE), sorted by G. Services (checked 2026-12-08): DR3 from the ESA
+Gaia archive and the VizieR mirrors (CfA, CDS), DR4 from ARI Heidelberg and the ESA archive;
+`service=:auto` tries the services of the release in this order. Results are cached as TSV files under
 [`cachedir`](@ref) (`ENV["TYCHO_CACHE"]` or `~/.cache/Tycho.jl`), keyed by release, cone and
 magnitude limit. A query that would exceed `maxrows` raises an error instead of truncating the
 field silently.
@@ -15,10 +16,29 @@ stars = gaia_query(23.22, 29.82, 0.4; maglim=18.5)
 write_catalog("field.tsv", stars); stars = read_catalog("field.tsv")
 ```
 
+## Gaia DR4
+
+`release=:DR4` queries `gaiadr4.gaia_source` [GaiaDR4Doc](@cite) through TAP (there is no VizieR
+catalogue yet). The reference epoch is 2017.5 and most stars have six-parameter solutions (with
+pseudocolour; Tycho.jl uses the five-parameter part of the covariance). Two kinds of stars are kept
+in the catalogue, for matching and for the blend check of [`select_reference`](@ref), but get
+`nparams = 0` and are therefore never reference stars:
+
+- stars flagged `unreliable_astrometry` (stored with solution code 0);
+- non-single-star solutions (codes 2015, 2079), whose astrometry is in the non-single-star
+  tables, not in `gaia_source`.
+
+DR4 G magnitudes are about 0.017 mag fainter than DR3; this affects only the plate zero point
+and the `:mag` term, which are fitted per frame.
+
+```julia
+stars = gaia_query(20.18, 36.79, 0.2; maglim=19, release=:DR4)
+```
+
 ## Epoch propagation
 
-[`propagate`](@ref) moves each star from the Gaia reference epoch (2016.0) to the observation
-time by rigorous uniform space motion (Gaia DR3 documentation, Butkevich & Lindegren 2014),
+[`propagate`](@ref) moves each star from the Gaia reference epoch (2016.0 for DR3, 2017.5 for
+DR4) to the observation time by rigorous uniform space motion [GaiaDR3Doc, Butkevich2014](@cite),
 including the radial proper motion where a radial velocity exists, and applies the annual
 parallax for the observer (`:geocenter` by default, `:barycenter`, or a position vector in au).
 The 6×6 covariance of the astrometric parameters ([`covariance`](@ref)) is propagated with the
@@ -38,7 +58,8 @@ Julian epoch in TT.
 ## Observed places
 
 [`observed_place`](@ref) computes azimuth, zenith distance, hour angle and observed RA/Dec of a
-star or direction for a [`Site`](@ref) and [`Atmosphere`](@ref) with ERFA (`atco13`): light
+star or direction for a [`Site`](@ref) and [`Atmosphere`](@ref) with ERFA (`atco13`, the SOFA
+algorithms [SOFA](@cite)): light
 deflection, aberration, diurnal parallax and refraction for the given wavelength.
 [`astrometric_place`](@ref) is the inverse. The plate reduction uses them for the zenith geometry
 of the differential-colour-refraction term (observed hour angle and declination of the field
