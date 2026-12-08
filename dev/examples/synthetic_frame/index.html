@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Synthetic frame, end to end · Tycho.jl</title><meta name="title" content="Synthetic frame, end to end · Tycho.jl"/><meta property="og:title" content="Synthetic frame, end to end · Tycho.jl"/><meta property="twitter:title" content="Synthetic frame, end to end · Tycho.jl"/><meta name="description" content="Documentation for Tycho.jl."/><meta property="og:description" content="Documentation for Tycho.jl."/><meta property="twitter:description" content="Documentation for Tycho.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/documentercitations/citations-hover.css" rel="stylesheet" type="text/css"/><link href="../../assets/documentercitations/citations.css" rel="stylesheet" type="text/css"/><link href="../../assets/citations.css" rel="stylesheet" type="text/css"/><script src="../../assets/documentercitations/citations-data.js"></script><script src="../../assets/documentercitations/citations-hover.js"></script><script src="../../assets/documentercitations/citations-backlinks.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Tycho.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><a class="tocitem" href="../../catalogue/">Gaia catalogue and epochs</a></li><li><a class="tocitem" href="../../measurement/">Measuring positions</a></li><li><a class="tocitem" href="../../matching/">Matching to Gaia</a></li><li><a class="tocitem" href="../../plate/">Plate reduction</a></li><li><a class="tocitem" href="../../ades/">ADES output</a></li><li><a class="tocitem" href="../../blind/">Blind solving</a></li><li><span class="tocitem">Examples</span><ul><li class="is-active"><a class="tocitem" href>Synthetic frame, end to end</a><ul class="internal"><li><a class="tocitem" href="#Output"><span>Output</span></a></li><li><a class="tocitem" href="#Source"><span>Source</span></a></li></ul></li></ul></li><li><a class="tocitem" href="../../validation/">Validation on real data</a></li><li><a class="tocitem" href="../../api/">API</a></li><li><a class="tocitem" href="../../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Examples</a></li><li class="is-active"><a href>Synthetic frame, end to end</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Synthetic frame, end to end</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/mkretlow/Tycho.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/mkretlow/Tycho.jl/blob/main/docs/src/examples/synthetic_frame.md" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Synthetic-frame,-end-to-end"><a class="docs-heading-anchor" href="#Synthetic-frame,-end-to-end">Synthetic frame, end to end</a><a id="Synthetic-frame,-end-to-end-1"></a><a class="docs-heading-anchor-permalink" href="#Synthetic-frame,-end-to-end" title="Permalink"></a></h1><p><code>examples/synthetic_frame.jl</code> renders a 1600×1000 frame from real Gaia DR3 stars (the field of (390) Alma, <code>examples/data/gaia_alma_field.tsv</code>) propagated to the epoch, through a known plate: 0.75″/px, rotation 1.8°, flipped, radial distortion of 1.06″ at the corner and a pointing error of 61″. It adds Gaussian seeing (FWHM 3.6 px), sky and read noise, 300 hot pixels and a G = 15.5 asteroid moving 40″/h (a 2.7 px trail in 180 s). The reduction then runs as on real data, and because the truth is known the result can be checked directly.</p><p>Run it from the package root with <code>julia --project=examples examples/synthetic_frame.jl</code>.</p><h2 id="Output"><a class="docs-heading-anchor" href="#Output">Output</a><a id="Output-1"></a><a class="docs-heading-anchor-permalink" href="#Output" title="Permalink"></a></h2><pre><code class="nohighlight hljs">Synthetic frame 1600×1000, 70 Gaia stars rendered (G &lt; 16.5), plate scale 0.75″/px,
+rotation 1.8° (flipped), radial distortion 1.5e-03 (1.06″ at the corner), pointing error 61″
+
+63 detections (300 hot pixels injected, rejected by `sharplim`), 58 PSF fits ok
+match_gaia:  PlateMatch(56 pairs, rms=0.092″, scale=0.75059″/px, rotation=1.80°, flipped, triangles)
+fit_plate:   PlateSolution(linear+radial, 50 refs, 0 rejected, rms=0.020″, floor=0.000″, χ²/dof=0.82)
+
+Model comparison (BIC, lower is better; best five):
+  linear    radial             k= 8  BIC=  -529.4  floor=0.0000″  rms=0.0195″
+  linear    radial+mag         k=10  BIC=  -522.7  floor=0.0000″  rms=0.0198″
+  linear    radial+color       k=10  BIC=  -520.8  floor=0.0000″  rms=0.0198″
+  linear    radial+mag+color   k=12  BIC=  -513.9  floor=0.0000″  rms=0.0200″
+  quadratic radial+mag         k=16  BIC=  -497.4  floor=0.0000″  rms=0.0204″
+radial k = 1.05e-03 ± 1.1e-05 (true 1.06e-03 at the fit&#39;s normalisation radius 595″)
+
+Target (true position known):
+  PSF fit   RA 23.1500269° Dec +29.858896°  error (-0.025″, +0.014″)  σ (0.021″, 0.021″, ρ -0.00)
+  trail fit RA 23.1500279° Dec +29.858896°  error (-0.022″, +0.013″)  σ (0.021″, 0.018″, ρ -0.08)
+  trail length 3.08 ± 0.19 px (true 2.72 px), magnitude G 15.49 (true 15.5)
+
+ADES validation: no problems
+ADES PSV record:
+  2026 XA1|CMO |XXX|2026-10-12T21:19:05.00Z|0.500  |23.1500279|+29.8588959|0.021|0.018 |-0.084 |Gaia3 |15.49|G   |Gaia3  |180.0|0.020 |50
+MPC 80-column record:
+       K26X01A  B2026 10 12.88825201 32 36.007+29 51 32.03         15.49GW     XXX
+</code></pre><p>The triangle matching finds the plate without a scale; BIC selects the linear model plus the radial term and recovers the distortion coefficient; the hot pixels are rejected at detection. The target position is within about 1σ of the truth, and the trail fit recovers the magnitude. The record is written with <a href="../../api/#Tycho.ades_record"><code>ades_record</code></a> and <a href="../../api/#Tycho.write_astrometry"><code>write_astrometry</code></a> as ADES PSV, XML and MPC 80-column files.</p><p><img src="../../assets/figures/synthetic_frame/frame.png" alt="frame"/></p><p><img src="../../assets/figures/synthetic_frame/residuals.png" alt="plate residuals"/></p><p><img src="../../assets/figures/synthetic_frame/bic.png" alt="model selection"/></p><p><img src="../../assets/figures/synthetic_frame/target.png" alt="target"/></p><h2 id="Source"><a class="docs-heading-anchor" href="#Source">Source</a><a id="Source-1"></a><a class="docs-heading-anchor-permalink" href="#Source" title="Permalink"></a></h2><pre><code class="language-julia hljs"># End-to-end astrometric reduction of a synthetic frame with Tycho.jl.
+#
+# A 1600×1000 image is rendered from real Gaia DR3 stars (examples/data/gaia_alma_field.tsv, the
+# field of (390) Alma) propagated to the epoch, with a known plate (scale, rotation, flip, radial
+# distortion), Gaussian seeing, sky and read noise, hot pixels and a trailed moving target. The
+# reduction then runs exactly as on real data: background, detection, PSF fits, matching to Gaia,
+# plate model selection, the target position with uncertainties, and ADES / MPC 80-column output.
+# Because the truth is known, the result can be checked to the milliarcsecond.
+#
+# Run (from the package root):  julia --project=examples examples/synthetic_frame.jl
+# Output: examples/output/synthetic_frame/ (output.txt, PNG figures, sample.psv/.xml/.obs)
+using Tycho, Dates, Random, LinearAlgebra, Statistics, Printf
+using Plots, ADES                                         # ADES loads Tycho&#39;s ADES extension
+
+const OUT = mkpath(joinpath(@__DIR__, &quot;output&quot;, &quot;synthetic_frame&quot;))
+const LOG = open(joinpath(OUT, &quot;output.txt&quot;), &quot;w&quot;)
+say(args...) = (println(args...); println(LOG, args...))
+gr(); default(framestyle=:box, dpi=150, fontfamily=&quot;sans-serif&quot;)
+
+# ------------------------------------------------------------------------------------------- truth
+rng = MersenneTwister(2026)
+t = DateTime(2026, 10, 12, 21, 19, 5)                    # mid-exposure, UTC
+exptime = 180.0
+site = Site(15.0, 51.0, 200.0)                            # a generic central European site
+stars = read_catalog(joinpath(@__DIR__, &quot;data&quot;, &quot;gaia_alma_field.tsv&quot;))
+pos = propagate(stars, t)                                 # geocentric places at the epoch
+ra0, dec0 = 23.2205, 29.8228                              # &quot;header pointing&quot;
+nx, ny = 1600, 1000
+scale, θ, k_radial = 0.75, 1.8, 1.5e-3                    # ″/px, degrees, radial distortion at the corner
+L = scale .* [cosd(θ) -sind(θ); sind(θ) cosd(θ)] * [-1.0 0.0; 0.0 1.0]   # flipped: x towards west
+R = hypot(nx, ny) / 2 * scale
+offset = [35.0, -50.0]                                    # pointing error (″)
+function sky(x, y)                                        # pixel → standard coordinates (″) about (ra0, dec0)
+    v = L * [x - (nx + 1) / 2, y - (ny + 1) / 2]
+    v .* (1 + k_radial * sum(abs2, v) / R^2) .+ offset
+end
+function pixel(xi, eta)                                   # inverse by Newton iterations
+    p = L \ ([xi, eta] .- offset) .+ [(nx + 1) / 2, (ny + 1) / 2]
+    for _ in 1:20
+        J = hcat((sky(p[1] + 0.01, p[2]) .- sky(p[1] - 0.01, p[2])) ./ 0.02,
+                 (sky(p[1], p[2] + 0.01) .- sky(p[1], p[2] - 0.01)) ./ 0.02)
+        p .-= J \ (sky(p...) .- [xi, eta])
+    end
+    p
+end
+
+# ------------------------------------------------------------------------------------------- image
+fwhm, gain, sky_level, readnoise = 3.6, 1.5, 800.0, 6.0  # px, e⁻/ADU, ADU, e⁻
+σpsf = fwhm / (2sqrt(2log(2)))
+zp = 26.0                                                 # G = zp − 2.5 log10(flux in ADU)
+img = fill(sky_level, nx, ny)
+E = Tycho._erf
+function addstar!(img, x, y, flux)
+    r = ceil(Int, 5σpsf)
+    for j in max(1, round(Int, y) - r):min(ny, round(Int, y) + r), i in max(1, round(Int, x) - r):min(nx, round(Int, x) + r)
+        fx = 0.5 * (E((i + 0.5 - x) / (σpsf * √2)) - E((i - 0.5 - x) / (σpsf * √2)))
+        fy = 0.5 * (E((j + 0.5 - y) / (σpsf * √2)) - E((j - 0.5 - y) / (σpsf * √2)))
+        img[i, j] += flux * fx * fy
+    end
+end
+truth_xy = Dict{Int,NTuple{2,Float64}}()
+for (j, s) in enumerate(pos)
+    xi, eta = tangent(s.ra, s.dec, ra0, dec0)
+    x, y = pixel(xi, eta)
+    (-10 &lt; x &lt; nx + 10 &amp;&amp; -10 &lt; y &lt; ny + 10) || continue
+    truth_xy[j] = (x, y)
+    addstar!(img, x, y, 10^(-0.4 * (s.phot_g_mean_mag - zp)))
+end
+# moving target: G = 15.5, 40″/h, trail rendered as 60 sub-exposures; true mid-exposure position known
+target_mid = [-220.0, 130.0]                              # standard coordinates (″) at mid-exposure
+rate = [-40.0, 8.0] ./ 3600                               # ″/s in (xi, eta) ≈ (α*, δ)
+for f in range(-0.5, 0.5; length=60)
+    xt, yt = pixel((target_mid .+ rate .* (f * exptime))...)
+    addstar!(img, xt, yt, 10^(-0.4 * (15.5 - zp)) / 60)
+end
+target_true = untangent(target_mid..., ra0, dec0)
+# noise and hot pixels
+img .= img .+ sqrt.(img ./ gain .+ (readnoise / gain)^2) .* randn(rng, nx, ny)
+for _ in 1:300
+    img[rand(rng, 1:nx), rand(rng, 1:ny)] += 2000 + 20000rand(rng)
+end
+say(&quot;Synthetic frame $(nx)×$(ny), $(length(truth_xy)) Gaia stars rendered (G &lt; 16.5), plate scale $(scale)″/px,&quot;)
+say(@sprintf(&quot;rotation %.1f° (flipped), radial distortion %.1e (%.2f″ at the corner), pointing error %.0f″&quot;, θ, k_radial, k_radial * R, hypot(offset...)))
+
+# ------------------------------------------------------------------------------------------- reduction
+bkg = background(img; box=100)
+dets = detect(img; bkg, fwhm, nsigma=6.0, gain)
+fits = [fit_psf(img, d.x, d.y; model=:gaussian, fwhm, bkg, gain) for d in dets]
+good = filter(f -&gt; f.status == :ok, fits)
+say(&quot;\n$(length(dets)) detections (300 hot pixels injected, rejected by `sharplim`), $(length(good)) PSF fits ok&quot;)
+
+m = match_gaia(good, pos, ra0, dec0)                      # no scale given: triangle matching
+say(&quot;match_gaia:  &quot;, m)
+refs = select_reference(m, good, pos; fwhm)
+sol = fit_plate(m, good, pos; refs, models=1:5, terms=(:radial, :mag, :color), radial_center=((nx + 1) / 2, (ny + 1) / 2))
+say(&quot;fit_plate:   &quot;, sol)
+say(&quot;\nModel comparison (BIC, lower is better; best five):&quot;)
+for c in sort(sol.comparison; by=c -&gt; c.bic)[1:5]
+    say(@sprintf(&quot;  %-9s %-18s k=%2d  BIC=%8.1f  floor=%.4f″  rms=%.4f″&quot;, c.base, join(c.terms, &quot;+&quot;), c.k, c.bic, c.floor, c.rms))
+end
+ik = findfirst(==(&quot;radial k&quot;), sol.names)
+if ik !== nothing
+    say(@sprintf(&quot;radial k = %.2e ± %.1e (true %.2e at the fit&#39;s normalisation radius %.0f″)&quot;,
+                 sol.coef[ik], sqrt(sol.cov[ik, ik]), k_radial * (sol.radius / R)^2, sol.radius))
+end
+
+# target: nearest detection to the predicted position, trailed-source fit with the known rate
+xp, yp = pixel(target_mid...)
+k = argmin([hypot(f.x - xp, f.y - yp) for f in good])
+f0 = good[k]
+vpx = (pixel((target_mid .+ rate .* 30)...) .- pixel((target_mid .- rate .* 30)...)) ./ 60   # px/s
+trail = fit_trail(img, f0.x, f0.y; length=hypot(vpx...) * exptime, angle=atand(vpx[2], vpx[1]), fwhm, bkg, gain)
+res_psf = solve_target(sol, f0)
+res_trail = solve_target(sol, trail; rate=rate, sigma_time=0.5)
+say(&quot;\nTarget (true position known):&quot;)
+for (name, r) in ((&quot;PSF fit&quot;, res_psf), (&quot;trail fit&quot;, res_trail))
+    dra = (r.ra - target_true[1]) * cosd(target_true[2]) * 3600
+    ddec = (r.dec - target_true[2]) * 3600
+    say(@sprintf(&quot;  %-9s RA %.7f° Dec %+.6f°  error (%+.3f″, %+.3f″)  σ (%.3f″, %.3f″, ρ %+.2f)&quot;,
+                 name, r.ra, r.dec, dra, ddec, r.rmsRA, r.rmsDec, r.rmsCorr))
+end
+say(@sprintf(&quot;  trail length %.2f ± %.2f px (true %.2f px), magnitude G %.2f (true 15.5)&quot;,
+             trail.length, trail.length_err, hypot(vpx...) * exptime, sol.zeropoint - 2.5log10(trail.flux)))
+
+# ------------------------------------------------------------------------------------------- ADES / MPC
+context = [&quot;observatory&quot; =&gt; [&quot;mpcCode&quot; =&gt; &quot;XXX&quot;], &quot;submitter&quot; =&gt; [&quot;name&quot; =&gt; &quot;Tycho.jl example&quot;],
+           &quot;measurers&quot; =&gt; [&quot;name&quot; =&gt; &quot;Tycho.jl example&quot;],
+           &quot;telescope&quot; =&gt; [&quot;design&quot; =&gt; &quot;Reflector&quot;, &quot;aperture&quot; =&gt; &quot;0.40&quot;, &quot;detector&quot; =&gt; &quot;CMO&quot;],
+           &quot;comment&quot; =&gt; [&quot;line&quot; =&gt; &quot;Synthetic frame from examples/synthetic_frame.jl; not real data.&quot;]]
+rec = ades_record(res_trail, t; provID=&quot;2026 XA1&quot;, stn=&quot;XXX&quot;, mode=&quot;CMO&quot;, sol, exp=exptime, rmsTime=0.5,
+                  mag=sol.zeropoint - 2.5log10(trail.flux))
+problems = write_astrometry(joinpath(OUT, &quot;sample.psv&quot;), [rec]; context)
+write_astrometry(joinpath(OUT, &quot;sample.xml&quot;), [rec]; context)
+write_astrometry(joinpath(OUT, &quot;sample.obs&quot;), [rec]; context)
+say(&quot;\nADES validation: &quot;, isempty(problems) ? &quot;no problems&quot; : join(problems, &quot;; &quot;))
+say(&quot;ADES PSV record:\n  &quot;, last(readlines(joinpath(OUT, &quot;sample.psv&quot;))))
+say(&quot;MPC 80-column record:\n  &quot;, last(readlines(joinpath(OUT, &quot;sample.obs&quot;))))
+
+# ------------------------------------------------------------------------------------------- figures
+med, sd = median(img), median(bkg.rms)
+lo, hi = med - 1sd, med + 12sd                           # display stretch around the sky level
+xr, yr = 900:1400, 550:900                                # crop around the target (full frame is too large to show stars)
+p1 = heatmap(xr, yr, permutedims(clamp.(img[xr, yr], lo, hi)); color=:grays, aspect_ratio=:equal, colorbar=false,
+             xlims=extrema(xr), ylims=extrema(yr), size=(900, 650), title=&quot;crop of the synthetic frame: matched stars, target, rejected spikes&quot;)
+inr(x, y) = first(xr) &lt;= x &lt;= last(xr) &amp;&amp; first(yr) &lt;= y &lt;= last(yr)
+mx = [good[i].x for (i, _) in m.pairs if inr(good[i].x, good[i].y)]; my = [good[i].y for (i, _) in m.pairs if inr(good[i].x, good[i].y)]
+# outlines drawn as lines (marker fills are opaque in the GR backend)
+ring(x, y, r) = (x .+ r .* cos.(range(0, 2π; length=40)), y .+ r .* sin.(range(0, 2π; length=40)))
+for (k, (x, y)) in enumerate(zip(mx, my))
+    plot!(p1, ring(x, y, 9)...; color=:orange, lw=1.5, label=k == 1 ? &quot;matched Gaia stars&quot; : &quot;&quot;)
+end
+plot!(p1, f0.x .+ 11 .* [-1, 1, 1, -1, -1], f0.y .+ 11 .* [-1, -1, 1, 1, -1]; color=:red, lw=2, label=&quot;target&quot;)
+savefig(p1, joinpath(OUT, &quot;frame.png&quot;))
+
+pr = plate_residuals(sol)
+xs = [good[q.source].x for q in pr]; ys = [good[q.source].y for q in pr]
+kq = 1500
+p2 = quiver(xs, ys; quiver=([q.dxi for q in pr] .* kq, [q.deta for q in pr] .* kq), aspect_ratio=:equal,
+            xlims=(1, nx), ylims=(1, ny), xlabel=&quot;x (px)&quot;, ylabel=&quot;y (px)&quot;, size=(900, 600), label=&quot;&quot;,
+            title=&quot;plate residuals of $(length(pr)) reference stars (1″ = $(kq) px), model $(sol.base)+$(join(sol.terms, &quot;+&quot;))&quot;)
+savefig(p2, joinpath(OUT, &quot;residuals.png&quot;))
+
+cs = sort(sol.comparison; by=c -&gt; c.bic)[1:min(10, end)]
+p3 = bar([string(c.base, isempty(c.terms) ? &quot;&quot; : &quot;+&quot; * join(c.terms, &quot;+&quot;)) for c in cs], [c.bic - cs[1].bic for c in cs];
+         xrotation=40, ylabel=&quot;ΔBIC&quot;, label=&quot;&quot;, title=&quot;plate model selection (best 10)&quot;, size=(900, 500), bottom_margin=12Plots.mm)
+savefig(p3, joinpath(OUT, &quot;bic.png&quot;))
+
+cut = 15
+xc, yc = round(Int, trail.x), round(Int, trail.y)
+p4 = heatmap(xc-cut:xc+cut, yc-cut:yc+cut, permutedims(img[xc-cut:xc+cut, yc-cut:yc+cut]); color=:viridis,
+             aspect_ratio=:equal, xlims=(xc - cut - 0.5, xc + cut + 0.5), ylims=(yc - cut - 0.5, yc + cut + 0.5),
+             title=&quot;target: trail fit midpoint (+), true mid-exposure position (×)&quot;, titlefontsize=9)
+xt, yt = pixel(target_mid...)
+scatter!(p4, [trail.x], [trail.y]; marker=:+, ms=10, color=:white, label=&quot;fit&quot;)
+scatter!(p4, [xt], [yt]; marker=:x, ms=8, color=:red, label=&quot;truth&quot;)
+savefig(p4, joinpath(OUT, &quot;target.png&quot;))
+close(LOG)
+println(&quot;\nwritten to &quot;, OUT)
+</code></pre></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../../blind/">« Blind solving</a><a class="docs-footer-nextpage" href="../../validation/">Validation on real data »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Tuesday 8 December 2026 17:46">Tuesday 8 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
