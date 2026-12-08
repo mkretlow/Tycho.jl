@@ -202,8 +202,20 @@ function _detect(img, bkg, fwhm, nsigma, minsep, border, saturation, sharplim)
     end
     sort!(cand; by=t -> -t[3])
     kept = Tuple{Int,Int,Float64}[]
+    grid = Dict{Tuple{Int,Int},Vector{Int}}()  # kept candidates by cell of size r: O(n), not O(n²) (noise frames)
     for t in cand                              # flat tops (saturation) give equal maxima: keep the first
-        any(o -> hypot(o[1] - t[1], o[2] - t[2]) <= r, kept) || push!(kept, t)
+        ci, cj = fld(t[1], r), fld(t[2], r)
+        near = false
+        for gj in cj-1:cj+1, gi in ci-1:ci+1
+            for q in get(grid, (gi, gj), ())
+                o = kept[q]
+                hypot(o[1] - t[1], o[2] - t[2]) <= r && (near = true; break)
+            end
+            near && break
+        end
+        near && continue
+        push!(kept, t)
+        push!(get!(() -> Int[], grid, (ci, cj)), length(kept))
     end
     ra = max(1.0, fwhm)
     out = Detection[]
