@@ -4,15 +4,17 @@ Astrometric reduction of CCD images of asteroids and comets against Gaia DR3 (la
 plate solutions from the linear six-constant model up to polynomial distortion and differential
 colour refraction terms, with full error propagation and ADES output.
 
-Status: early development (milestones M1–M4 of 6). Implemented: Gaia DR3 cone queries with local
+Status: early development; milestones M1–M6 implemented. Implemented: Gaia DR3 cone queries with local
 cache, rigorous epoch propagation with full covariance and annual parallax, observed places via
 ERFA; background maps, detection (hot pixels rejected), PSF fitting (Gaussian, elliptical, Moffat)
 and trailed-source fitting with position uncertainties; FITS input (FITSIO extension) and header
 metadata; matching to Gaia (triangles, unknown scale/rotation/flip); plate reduction by
 generalised least squares with Gaia + PSF covariances, an REML error floor, polynomial models of
-degree 1–5 with radial-distortion, magnitude, colour and DCR terms, outlier rejection and BIC model
-selection; target positions with ADES uncertainties. Open: ADES output in the package (M5),
-astrometry.net extension (M6).
+degree 1–5 with radial-distortion, magnitude, colour and differential colour refraction terms (free
+per frame or from a calibrated law, `DCRCalibration`), outlier rejection and BIC model selection;
+target positions with ADES uncertainties (including timing and target-colour terms); ADES PSV/XML
+and MPC 80-column output through an ADES.jl extension; TAN-SIP WCS and blind solving with
+astrometry.net (local `solve-field` or the nova API).
 
 Manual: `julia --project=docs docs/make.jl` (local build in `docs/build/`). Examples in
 `examples/` (`julia --project=examples examples/synthetic_frame.jl`).

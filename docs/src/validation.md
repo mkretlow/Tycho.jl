@@ -49,6 +49,32 @@ stated σ: median 0.091″ (α*), 0.091″ (δ)
 
 ![O−C vs time](assets/real/136108_Haumea_2026-04-22/oc_time.png)
 
+## Differential colour refraction
+
+Two longer GR40RC sequences through the clear filter were reduced again with free and calibrated
+DCR terms (local scripts `work/dcr/`): (1669) Dagmar on 2026-04-21/22 (35 frames, z = 41–62°,
+hour angle +2.0 to +4.4 h) and (390) Alma on 2026-12-01 (61 frames, z = 26–33°, across the
+meridian).
+
+- The colour term that BIC keeps in every frame is differential colour refraction: its
+  per-coordinate coefficients follow the zenith direction, (c_ξ, c_η) = a + d (Z_X, Z_Y), with
+  d = 0.167 ± 0.004″ (Dagmar) and 0.182 ± 0.007″ (Alma) per magnitude of BP−RP and unit tan z; an
+  instrumental part a ≤ 0.02″/mag appeared in the April night only.
+- A forced one-parameter `:dcr` term gives d = 0.184 ± 0.001 and 0.179 ± 0.002″/mag (weighted
+  means; frame-to-frame scatter 0.008 and 0.021). With ~250 references a single frame determines d
+  to 0.004–0.02″/mag.
+- Calibrations over each night (per-star residual slopes against the zenith direction, after Lu
+  et al. 2025): R(c) = −0.173 c + 0.007 c² (Dagmar) and −0.211 c + 0.014 c² (Alma), in arcsec per
+  unit tan z. Lu et al. found −0.189 c + 0.022 c² for an 0.8 m telescope with a CCD and clear filter.
+- Target positions with the calibrated law (`dcr=cal`, prior mode, solar colour) differ from the
+  production reduction with a free colour term by ≤ 6 mas; the O−C statistics are unchanged.
+  With many references per frame the free colour term already corrects DCR for a solar-coloured
+  target; the calibration matters for sparse fields and for targets of other colours.
+- A target colour from the slope of its O−C against the zenith direction within one night is
+  not reliable: Alma gave an unphysical BP−RP = 2.5 ± 0.3, because Z_X changes almost linearly
+  with time and any O−C drift in time (timing along the motion, ephemeris rate) enters the slope.
+  Several nights or two filters are needed (Guo et al. 2023; Jiang et al. 2026).
+
 ## Focal length
 
 The fitted plate scales of both nights (six months apart) agree: 0.47764 ± 0.00011″/px, i.e. a

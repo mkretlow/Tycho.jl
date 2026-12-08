@@ -40,6 +40,9 @@ pos = propagate(stars, info.time)                      # geocentric, at the epoc
 
 m = match_gaia(fits, pos, ra0, dec0; scale=info.scale)
 sol = fit_plate(m, fits, pos; terms=(:radial, :mag, :color), radial_center=((nx + 1) / 2, (ny + 1) / 2))
+# or with a differential colour refraction law of the telescope/filter (needs time and site):
+# sol = fit_plate(m, fits, pos; terms=(:radial, :mag), time=info.time, site=info.site,
+#                 dcr=DCRCalibration([-0.19, 0.01]; sigma=0.1))
 
 target = fit_psf(img, 1234.5, 876.5; fwhm=6.0, bkg)   # the moving object
 r = solve_target(sol, target)                          # r.ra, r.dec, r.rmsRA, r.rmsDec, r.rmsCorr
@@ -53,6 +56,7 @@ write_astrometry("390.psv", [rec]; context=["observatory" => ["mpcCode" => "XXX"
 
 Milestones M1–M6 of the plan are implemented (catalogue, measurement, matching, plate
 reduction, ADES output, blind solving through astrometry.net; the latter tested only with mock
-solvers so far). On real
+solvers so far), and differential colour refraction can be fitted freely or taken from a
+calibrated law per telescope and filter. On real
 frames of a 0.4 m telescope the O−C against JPL Horizons is 0.02″ (across the motion) to 0.05″
 (along the motion) for a G = 14 asteroid; see [Validation on real data](@ref).

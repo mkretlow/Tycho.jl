@@ -40,5 +40,6 @@ Julian epoch in TT.
 [`observed_place`](@ref) computes azimuth, zenith distance, hour angle and observed RA/Dec of a
 star or direction for a [`Site`](@ref) and [`Atmosphere`](@ref) with ERFA (`atco13`): light
 deflection, aberration, diurnal parallax and refraction for the given wavelength.
-[`astrometric_place`](@ref) is the inverse. The plate reduction uses them for the zenith distance
-and parallactic angle of the differential-colour-refraction term.
+[`astrometric_place`](@ref) is the inverse. The plate reduction uses them for the zenith geometry
+of the differential-colour-refraction term (observed hour angle and declination of the field
+centre, from which the zenith direction of every star and of the target follows).
