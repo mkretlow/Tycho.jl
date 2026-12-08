@@ -53,7 +53,7 @@ export tangent, untangent, readfits, header_value, frame_pointing, frame_scale, 
        frame_gain, frame_saturation, frame_info
 export PlateMatch, match_gaia, nmatch, select_reference, field_radius,
        pixel_to_tangent, tangent_to_pixel, pixel_to_sky, sky_to_pixel
-export PlateSolution, fit_plate, solve_target, plate_residuals, SOLAR_BP_RP
+export PlateSolution, fit_plate, solve_target, plate_residuals, SOLAR_BP_RP, DCRCalibration
 export AstrometryRecord, ades_record, ades_data, write_astrometry
 export TanWCS, read_wcs, read_header_file, wcs_pixel_to_sky, wcs_sky_to_pixel, wcs_scale, solve_field, nova_solve
 

@@ -78,6 +78,7 @@ pixel_to_tangent
 PlateSolution
 fit_plate
 solve_target
+DCRCalibration
 plate_residuals
 SOLAR_BP_RP
 ```

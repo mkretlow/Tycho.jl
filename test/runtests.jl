@@ -437,8 +437,13 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         nx, ny = 2400, 1600
         # truth: standard coordinates as a function of pixel position and colour; stars get
         # Gaia-error + floor realisations and PSF noise growing with magnitude
+        # dcrlaw: R(c) (arcsec per unit tan z, towards the zenith, Lu et al. convention) with the
+        # zenith direction per star; zen as in fit_plate
+        t2 = DateTime(2026, 10, 12, 19, 0, 0)               # field at z ≈ 50° (DCR tests)
+        o0 = observed_place(ra0, dec0, t2, site)
+        zen_true = (site.lat, o0.ha, ra0, o0.dec, dec0)
         function makefield(; scale=0.6, θ=20.0, radial=0.0, colorterm=(0.0, 0.0), dcr=0.0, zd=40.0, q=30.0,
-                           floor=0.03, seed=1, outliers=Int[], shift=0.6, quartic=0.0)
+                           floor=0.03, seed=1, outliers=Int[], shift=0.6, quartic=0.0, dcrlaw=nothing)
             rng = MersenneTwister(seed)
             L = scale .* [cosd(θ) -sind(θ); sind(θ) cosd(θ)]
             R = hypot(nx, ny) / 2 * scale
@@ -447,7 +452,12 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
                 v = v .* (1 + radial * sum(abs2, v) / R^2)
                 a, b = (x - nx / 2) / (nx / 2), (y - ny / 2) / (nx / 2)
                 v = v .+ quartic .* [a^4 - a^2 * b^2, a^3 * b]          # arcsec
-                v .+ collect(colorterm) .* (c - 1) .+ dcr * (c - 1) * tand(zd) .* [sind(q), cosd(q)] .+ [20.0, -30.0]
+                w = v .+ collect(colorterm) .* (c - 1) .+ dcr * (c - 1) * tand(zd) .* [sind(q), cosd(q)] .+ [20.0, -30.0]
+                if dcrlaw !== nothing
+                    zx, zy = T._zenith_tangent(zen_true, untangent(w[1], w[2], ra0, dec0)...)
+                    w = w .- dcrlaw(c) .* [zx, zy]
+                end
+                w
             end
             function pix(xi, eta, c)
                 p = L \ ([xi, eta] .- [20.0, -30.0]) .+ [nx / 2, ny / 2]
@@ -504,6 +514,11 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         ktrue = 2e-3 * (sol.radius / (hypot(nx, ny) / 2 * 0.6))^2      # normalised to R = sol.radius
         @test abs(k - ktrue) < 4 * sqrt(sol.cov[end, end])
         @test sel(fit_plate(m, dets, pos)) == (:cubic, Symbol[])
+        # cubic+radial is singular (the radial term is a cubic polynomial): never a candidate
+        solr = fit_plate(m, dets, pos; models=(:linear, :quadratic, :cubic, :quartic), terms=(:radial, :mag))
+        @test !any(c -> :radial in c.terms && T._degree(c.base) >= 3, solr.comparison)
+        @test all(>(0), eigvals(Symmetric(solr.cov)))
+        @test_throws ArgumentError fit_plate(m, dets, pos; models=(:cubic,), terms=(:radial,), select_terms=false)
 
         # higher polynomial degrees: names, number of constants, quartic distortion selected
         @test T._monomial_names(4)[11:15] == ["u⁴", "u³v", "u²v²", "uv³", "v⁴"]
@@ -536,6 +551,64 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         # geometry: parallactic angle has the sign of the hour angle; zd from the spherical triangle
         @test sign(qpa) == sign(mod(o.ha + 180, 360) - 180)
         @test cosd(o.zd) ≈ sind(site.lat) * sind(o.dec) + cosd(site.lat) * cosd(o.dec) * cosd(o.ha) atol = 1e-6
+
+        # DCR with a calibrated law (clear filter, Lu et al. 2025), per-star zenith direction
+        cal = DCRCalibration([-0.1893, 0.0215]; sigma=0.1, label="test")
+        @test cal(1.0) ≈ -0.1678 && cal(0.0) == 0.0
+        @test DCRCalibration([-0.2]; cut=1.5)(3.0) ≈ -0.3
+        @test occursin("cut=1.5", sprint(show, DCRCalibration([-0.2]; cut=1.5)))
+        zt = T._zenith_tangent(zen_true, ra0, dec0)
+        @test hypot(zt...) ≈ tand(o0.zd) rtol = 1e-6
+        @test atand(zt[1], zt[2]) ≈ rad2deg(ERFA.hd2pa(deg2rad(o0.ha), deg2rad(o0.dec), deg2rad(site.lat))) atol = 1e-6
+        @test T._zenith_tangent((NaN, NaN, NaN, NaN, NaN), ra0, dec0) == (0.0, 0.0)
+        dets, sky = makefield(dcrlaw=c -> 1.15 * cal(c), floor=0.01)    # 15 % stronger than calibrated
+        m = match_gaia(dets, pos, ra0, dec0)
+        solp = fit_plate(m, dets, pos; time=t2, site=site, dcr=cal)              # :prior, :dcr implied
+        @test :dcr in solp.terms && solp.names[end] == "dcr scale" && solp.dcr === cal
+        @test all(:dcr in c.terms for c in solp.comparison)                   # part of every candidate
+        @test abs(solp.coef[end] - 1.15) < 4 * sqrt(solp.cov[end, end])
+        @test sqrt(solp.cov[end, end]) < 0.09                                 # data narrow the prior (0.1)
+        stight = fit_plate(m, dets, pos; time=t2, site=site, dcr=DCRCalibration(cal.coeffs; sigma=0.005))
+        @test abs(stight.coef[end] - 1) < 0.02                                # a tight prior holds the scale
+        @test abs(solp.zd - o0.zd) < 0.1
+        solf = fit_plate(m, dets, pos; time=t2, site=site, dcr=cal, dcr_mode=:fixed)
+        @test :dcr in solf.terms && !any(startswith("dcr"), solf.names)
+        @test length(solf.coef) == length(solf.names)
+        solx = fit_plate(m, dets, pos; time=t2, site=site, dcr=DCRCalibration(1.15 .* cal.coeffs), dcr_mode=:fixed)
+        @test solx.chi2 < solf.chi2                                           # the right law fits better
+        @test 0.7 < solx.chi2 / solx.dof < 1.3
+        sol2 = fit_plate(m, dets, pos; time=t2, site=site, terms=(:dcr,), dcr_degree=2, select_terms=false)
+        @test sol2.names[end-1:end] == ["dcr", "dcr²"] && sol2.color_ref == SOLAR_BP_RP
+        d1 = 1.15 * (0.1893 - 2 * 0.0215 * SOLAR_BP_RP)                        # −R(c) about c_ref
+        @test abs(sol2.coef[end-1] - d1) < 4 * sqrt(sol2.cov[end-1, end-1])
+        @test abs(sol2.coef[end] + 1.15 * 0.0215) < 4 * sqrt(sol2.cov[end, end])
+        @test fit_plate(m, dets, pos; time=t2, site=site, terms=(:color,), color_ref=:median).color_ref != SOLAR_BP_RP
+        @test_throws ArgumentError fit_plate(m, dets, pos; time=t2, site=site, dcr=cal, dcr_mode=:bad)
+        @test_throws ArgumentError fit_plate(m, dets, pos; time=t2, site=site, terms=(:dcr,), dcr_degree=3)
+        @test_throws ArgumentError fit_plate(m, dets, pos; time=t2, site=site, dcr=DCRCalibration([-0.2]; sigma=0))
+        @test_throws ArgumentError fit_plate(m, dets, pos; dcr=cal)                      # needs time and site
+        # target: a red asteroid reduced with the solar colour is biased along the zenith direction;
+        # sigma_color adds variance along that direction
+        xt, yt = 1300.0, 700.0
+        ctrue = 1.3
+        truth = sky(xt, yt, ctrue)
+        rt = solve_target(solp, xt, yt; color=ctrue)
+        e = [rt.xi, rt.eta] .- truth
+        @test e' * (rt.cov_tangent \ e) < 13.8                                 # χ²(2) 99.9 %
+        rs = solve_target(solp, xt, yt)                                       # solar colour
+        zx, zy = T._zenith_tangent(solp.zenith, rt.ra, rt.dec)
+        shift = solp.coef[end] * (cal(ctrue) - cal(SOLAR_BP_RP)) .* [zx, zy]   # = −(−R) difference
+        @test [rs.xi - rt.xi, rs.eta - rt.eta] ≈ shift rtol = 1e-3
+        @test hypot(shift...) > 0.05
+        rc = solve_target(solp, xt, yt; color=ctrue, sigma_color=0.2)
+        jc = -solp.coef[end] * (cal.coeffs[1] + 2cal.coeffs[2] * ctrue) .* [zx, zy]
+        @test rc.cov_tangent - rt.cov_tangent ≈ 0.04 .* (jc * jc') rtol = 1e-4
+        @test rc.ra == rt.ra
+        rf = solve_target(solf, xt, yt; color=ctrue)                          # fixed law: offset applied
+        @test abs(rf.xi - rt.xi) < 0.1 && abs(rf.eta - rt.eta) < 0.1
+        # without colour terms sigma_color changes nothing
+        s0 = fit_plate(m, dets, pos; models=(:linear,))
+        @test solve_target(s0, 800.0, 500.0; sigma_color=0.3).cov ≈ solve_target(s0, 800.0, 500.0).cov
 
         # outliers are rejected
         dets, sky = makefield(outliers=[5, 17, 33], shift=0.8)
