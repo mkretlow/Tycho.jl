@@ -1,5 +1,7 @@
 # Tycho.jl
 
+[![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://mkretlow.github.io/Tycho.jl/dev/)
+
 Astrometric reduction of CCD images of asteroids and comets against Gaia DR3 or DR4: fitted
 plate solutions from the linear six-constant model up to polynomial distortion and differential
 colour refraction terms, with full error propagation and ADES output.
@@ -16,7 +18,7 @@ target positions with ADES uncertainties (including timing and target-colour ter
 and MPC 80-column output through an ADES.jl extension; TAN-SIP WCS and blind solving with
 astrometry.net (local `solve-field` or the nova API).
 
-Manual: `julia --project=docs docs/make.jl` (local build in `docs/build/`). Examples in
+Manual: <https://mkretlow.github.io/Tycho.jl/dev/> (local build: `julia --project=docs docs/make.jl`, output in `docs/build/`). Examples in
 `examples/` (`julia --project=examples examples/synthetic_frame.jl`).
 
 ```julia

@@ -43,3 +43,5 @@ makedocs(; sitename="Tycho.jl", modules=[Tycho], authors="Mike Kretlow",
                 "API" => "api.md",
                 "References" => "references.md"],
          plugins=[BIB], checkdocs=:exports, warnonly=[:missing_docs])
+
+deploydocs(; repo="github.com/mkretlow/Tycho.jl.git", devbranch="main", push_preview=false)
