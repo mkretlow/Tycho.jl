@@ -58,6 +58,7 @@ export tangent, untangent, readfits, header_value, frame_pointing, frame_scale, 
 export PlateMatch, match_gaia, nmatch, select_reference, field_radius,
        pixel_to_tangent, tangent_to_pixel, pixel_to_sky, sky_to_pixel
 export PlateSolution, fit_plate, solve_target, plate_residuals, SOLAR_BP_RP, DCRCalibration
+export PixelMap, pixel_map
 export TimingCorrection, apply_timing, timing_offset, frame_time_from_mtime, timing_check
 export AstrometryRecord, ades_record, ades_data, write_astrometry
 export TanWCS, read_wcs, read_header_file, wcs_pixel_to_sky, wcs_sky_to_pixel, wcs_scale, solve_field, nova_solve
@@ -77,5 +78,6 @@ include("match.jl")
 include("plate.jl")
 include("ades.jl")
 include("wcs.jl")
+include("pixelmap.jl")
 
 end

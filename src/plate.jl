@@ -592,15 +592,8 @@ function solve_target(sol::PlateSolution, x::Real, y::Real; pixcov::AbstractMatr
             throw(ArgumentError("the plate has a magnitude term: give `mag` or `flux`"))
         end
     end
-    spec = _dcrspec(sol)
-    geo = (; radius=sol.radius, mag_ref=sol.mag_ref, color_ref=sol.color_ref, dcr=spec)
     zx, zy = _zenith_tangent(sol.zenith, pixel_to_sky(sol.match, x, y)...)
-    function rows(xx, yy, c)                  # design rows and fixed DCR offset at pixel (xx, yy), colour c
-        X = _design(sol.base, sol.terms, (xx - sol.x0) / sol.norm, (yy - sol.y0) / sol.norm,
-                    _radial_offsets(sol, xx, yy)..., g, c, zx, zy, geo)
-        o = :dcr in sol.terms ? collect(_dcr_offset(spec, c, zx, zy)) : zeros(2)
-        X, o
-    end
+    rows(xx, yy, c) = _plate_rows(sol, xx, yy, g, c, zx, zy)
     position(xx, yy, c) = ((X, o) = rows(xx, yy, c); X * sol.coef + o)
     c0 = Float64(color)
     X, _ = rows(x, y, c0)
@@ -631,6 +624,58 @@ function solve_target(sol::PlateSolution, x::Real, y::Real; pixcov::AbstractMatr
 end
 
 _radial_offsets(sol, x, y) = Tuple(sol.linear * [x - sol.radial_center[1], y - sol.radial_center[2]])
+
+"""Design rows (2×k) and fixed DCR offset of the plate at pixel (`x`, `y`) for magnitude `g`, colour `c`
+and zenith direction (`zx`, `zy`)."""
+function _plate_rows(sol::PlateSolution, x, y, g, c, zx, zy)
+    spec = _dcrspec(sol)
+    geo = (; radius=sol.radius, mag_ref=sol.mag_ref, color_ref=sol.color_ref, dcr=spec)
+    X = _design(sol.base, sol.terms, (x - sol.x0) / sol.norm, (y - sol.y0) / sol.norm,
+                _radial_offsets(sol, x, y)..., g, c, zx, zy, geo)
+    o = :dcr in sol.terms ? collect(_dcr_offset(spec, c, zx, zy)) : zeros(2)
+    X, o
+end
+
+"""
+    pixel_to_tangent(sol::PlateSolution, x, y; mag=sol.mag_ref, color=SOLAR_BP_RP) -> (xi, eta)
+    tangent_to_pixel(sol::PlateSolution, xi, eta; mag, color) -> (x, y)
+    pixel_to_sky(sol::PlateSolution, x, y; mag, color) -> (ra, dec)
+    sky_to_pixel(sol::PlateSolution, ra, dec; mag, color) -> (x, y)
+
+Conversions with a fitted plate: standard coordinates (arcsec) about (`sol.ra0`, `sol.dec0`), or
+ICRS astrometric places (degrees), for a source of G magnitude `mag` and colour `color` (BP−RP);
+both only matter for plates with magnitude, colour or DCR terms. The defaults (the plate's
+reference magnitude, so the magnitude term vanishes, and the solar colour) give the geometric
+map for a typical solar-system target, as used for frame-to-frame maps ([`pixel_map`](@ref)).
+For target positions with uncertainties use [`solve_target`](@ref).
+
+The inverse runs Newton iterations on the forward model, started from the affine plate of the match.
+"""
+function pixel_to_tangent(sol::PlateSolution, x::Real, y::Real; mag=nothing, color::Real=SOLAR_BP_RP)
+    g = mag === nothing ? sol.mag_ref : Float64(mag)
+    zx, zy = _zenith_tangent(sol.zenith, pixel_to_sky(sol.match, x, y)...)
+    X, o = _plate_rows(sol, x, y, g, Float64(color), zx, zy)
+    v = X * sol.coef + o
+    (v[1], v[2])
+end
+
+function tangent_to_pixel(sol::PlateSolution, xi::Real, eta::Real; mag=nothing, color::Real=SOLAR_BP_RP)
+    p = collect(sky_to_pixel(sol.match, untangent(xi, eta, sol.ra0, sol.dec0)...))
+    f(q) = collect(pixel_to_tangent(sol, q[1], q[2]; mag, color)) .- [xi, eta]
+    h = 1e-3
+    for _ in 1:20
+        r = f(p)
+        J = hcat((f(p .+ [h, 0]) .- f(p .- [h, 0])) ./ 2h, (f(p .+ [0, h]) .- f(p .- [0, h])) ./ 2h)
+        dp = J \ r
+        p .-= dp
+        maximum(abs, dp) < 1e-9 && break
+    end
+    (p[1], p[2])
+end
+
+pixel_to_sky(sol::PlateSolution, x::Real, y::Real; kw...) = untangent(pixel_to_tangent(sol, x, y; kw...)..., sol.ra0, sol.dec0)
+sky_to_pixel(sol::PlateSolution, ra::Real, dec::Real; kw...) =
+    tangent_to_pixel(sol, tangent(ra, dec, sol.ra0, sol.dec0)...; kw...)
 
 solve_target(sol::PlateSolution, f::Union{PSFFit,TrailFit}; kw...) =
     solve_target(sol, f.x, f.y; pixcov=_pixcov(f), flux=f.flux, kw...)

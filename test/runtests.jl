@@ -730,6 +730,40 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
             push!(d2, e' * (r.cov_tangent \ e))
         end
         @test 1.5 < mean(d2) < 2.6                       # χ²(2): mean 2
+
+        # pixel ↔ sky with a fitted plate, and frame-to-frame pixel maps
+        dets1, sky1 = makefield(; seed=7, radial=1e-3)
+        m1 = match_gaia(dets1, pos, ra0, dec0)
+        s1 = fit_plate(m1, dets1, pos; terms=(:radial,), radial_center=(nx / 2, ny / 2))
+        dets2, sky2 = makefield(; seed=8, radial=1e-3, θ=20.7, scale=0.602)
+        m2 = match_gaia(dets2, pos, ra0, dec0)
+        s2 = fit_plate(m2, dets2, pos; terms=(:radial,), radial_center=(nx / 2, ny / 2))
+        for (x, y) in ((1.0, 1.0), (1200.0, 800.0), (2400.0, 1600.0), (310.5, 1422.25))
+            r = solve_target(s1, x, y)
+            @test all(pixel_to_tangent(s1, x, y) .≈ (r.xi, r.eta))
+            @test all(pixel_to_sky(s1, x, y) .≈ (r.ra, r.dec))
+            @test hypot((pixel_to_tangent(s1, x, y) .- sky1(x, y, SOLAR_BP_RP))...) < 0.05      # arcsec
+            @test all(abs.(sky_to_pixel(s1, pixel_to_sky(s1, x, y)...) .- (x, y)) .< 1e-6)
+            @test all(abs.(tangent_to_pixel(s1, pixel_to_tangent(s1, x, y)...) .- (x, y)) .< 1e-6)
+        end
+        pm = pixel_map(s1, s2, (nx, ny))
+        @test pm isa PixelMap && pm.degree == 3 && pm.size == (nx, ny)
+        @test pm.maxerr < 0.02 && pm.rms <= pm.maxerr
+        @test pixel_map(s1, s2, (nx, ny); degree=5).maxerr < pm.maxerr < pixel_map(s1, s2, (nx, ny); degree=1).maxerr
+        for (x, y) in ((1.0, 1.0), (1200.0, 800.0), (2400.0, 1600.0), (2000.0, 100.0))
+            @test hypot((pm(x, y) .- sky_to_pixel(s2, pixel_to_sky(s1, x, y)...))...) < 0.05
+            @test hypot((sky2(pm(x, y)..., SOLAR_BP_RP) .- sky1(x, y, SOLAR_BP_RP))...) < 0.1  # truth, arcsec
+        end
+        id = pixel_map(s1, s1, (nx, ny))
+        @test id.maxerr < 1e-6 && all(abs.(id(17.0, 1501.0) .- (17.0, 1501.0)) .< 1e-6)
+        pa = pixel_map(m1, s2, (nx, ny); degree=1)        # affine match to fitted plate, mixed types
+        @test hypot((pa(1200.0, 800.0) .- pm(1200.0, 800.0))...) < 1.0
+        w = TanWCS([m1.x0, m1.y0] .- m1.affine[:, 1:2] \ m1.affine[:, 3], [m1.ra0, m1.dec0],
+                   m1.affine[:, 1:2] ./ 3600)
+        @test hypot((pixel_map(w, m1, (nx, ny); degree=1)(500.0, 600.0) .- (500.0, 600.0))...) < 1e-3
+        @test_throws ArgumentError pixel_map(s1, s2, (nx, ny); degree=6)
+        @test_throws ArgumentError pixel_map(s1, s2, (nx, ny); degree=5, grid=(4, 4))
+        @test occursin("PixelMap", sprint(show, pm))
     end
 
     @testset "ADES output" begin

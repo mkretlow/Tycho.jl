@@ -148,6 +148,24 @@ difference between the light-weighted mean time and the mid-exposure time when t
 seeing change during the exposure. On real data this was the dominant error along the motion; see
 [Validation on real data](@ref).
 
+## Pixel ↔ sky and frame-to-frame maps
+
+`pixel_to_sky`, `sky_to_pixel`, [`pixel_to_tangent`](@ref) and `tangent_to_pixel` also accept a [`PlateSolution`](@ref): the fitted plate is evaluated
+for a source of given `mag` and `color` (defaults: no magnitude term, solar colour), and the
+inverse is found by Newton iterations. They give the same position as [`solve_target`](@ref),
+without the covariance.
+
+[`pixel_map`](@ref) fits a polynomial map from the pixels of one frame to the pixels of another
+through the sky (pixel → sky with the first plate, sky → pixel with the second), for
+registering a frame series onto a reference frame; it accepts fitted plates, affine matches and
+TAN-SIP WCS in any combination and reports its accuracy against the exact map:
+
+```julia
+pm = pixel_map(plate_ref, plate_k, (nx, ny))   # reference pixel → pixel of frame k
+x′, y′ = pm(512.0, 300.0)                     # where to sample frame k
+pm.maxerr                                      # pixels; raise `degree` if needed
+```
+
 ## Validation with simulations
 
 The test suite simulates fields from real Gaia stars with Gaia-error and floor realisations and

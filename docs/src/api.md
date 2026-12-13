@@ -91,6 +91,8 @@ solve_target
 DCRCalibration
 plate_residuals
 SOLAR_BP_RP
+PixelMap
+pixel_map
 ```
 
 ## ADES records and files
