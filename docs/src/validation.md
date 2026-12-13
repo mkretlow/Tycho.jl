@@ -67,6 +67,15 @@ meridian).
   [Lu2025](@citet)): R(c) = −0.173 c + 0.007 c² (Dagmar) and −0.211 c + 0.014 c² (Alma), in arcsec
   per unit tan z. Lu et al. found −0.189 c + 0.022 c² for an 0.8 m telescope with a CCD and clear
   filter.
+- Joint calibration over 16 GR40RC nights (482 frames, z = 24–64°, focuser temperature −2 to
+  +15 °C), same method with a free constant per night; results in the table below. BIC prefers the quadratic law in every group; two nights could not decide. After the law the
+  mean residual slopes are below 0.006″ for BP−RP 0.5–2.5; the few stars redder than BP−RP 3 deviate
+  (a colour `cut` is advisable there). The scale varies by about 7 % from night to night, three
+  times the formal errors and uncorrelated with temperature (correlation −0.03), so the relative
+  uncertainty of a calibration is set from this scatter (σ ≈ 0.07) rather than from the formal error. The nights
+  without a filter in the header show 9 % more
+  refraction (2.7σ), perhaps an empty filter position instead of the clear glass; for a target
+  0.3 mag off the mean reference colour at tan z = 1 that is about 5 mas.
 - Target positions with the calibrated law (`dcr=cal`, prior mode, solar colour) differ from the
   production reduction with a free colour term by ≤ 6 mas; the O−C statistics are unchanged.
   With many references per frame the free colour term already corrects DCR for a solar-coloured
@@ -84,6 +93,14 @@ meridian).
   with the calibrated law (prior mode, BP−RP 1.11 ± 0.10) differ from the reduction with a free
   colour term by ≤ 5 mas per frame and < 1.5 mas in the mean of 10 frames, against single-frame
   errors of 26 mas.
+
+Joint DCR calibrations of GR40RC over 16 nights (R in arcsec per unit tan z, c = Gaia BP−RP):
+
+| nights | linear R | quadratic R(c) | R(1) | night-to-night scatter |
+|---|---|---|---|---|
+| 10 with the clear filter | −0.168 c | −0.223 c + 0.020 c² | −0.203 | 7 % |
+| 6 with no filter recorded | −0.187 c | −0.263 c + 0.029 c² | −0.234 | 6 % |
+| all 16 | −0.179 c | −0.244 c + 0.024 c² | −0.219 | 7 % |
 
 ## Focal length
 
