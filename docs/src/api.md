@@ -61,6 +61,16 @@ tangent
 untangent
 ```
 
+## Timing
+
+```@docs
+TimingCorrection
+apply_timing
+timing_offset
+frame_time_from_mtime
+timing_check
+```
+
 ## Matching
 
 ```@docs

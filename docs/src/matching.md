@@ -10,7 +10,7 @@ header and return `nothing` for missing keywords instead of guessing:
 |---|---|
 | [`frame_pointing`](@ref) | WCS `CRVAL1/2`; `RA`/`DEC` (numbers: degrees); `OBJCTRA`/`OBJCTDEC` (sexagesimal) |
 | [`frame_scale`](@ref) | `CD` matrix or `CDELT`; else 206.265 × `XPIXSZ` [µm] / `FOCALLEN` [mm] (`XPIXSZ` including binning) |
-| [`frame_time`](@ref) | `DATE-AVG`, `MJD-AVG`, else `DATE-OBS` (+`TIME-OBS`) or `MJD-OBS` + `EXPTIME`/2 |
+| [`frame_time`](@ref) | `DATE-AVG`, `MJD-AVG`, else `DATE-OBS` (+`TIME-OBS`) or `MJD-OBS` + `EXPTIME`/2; optional correction ([Timing](timing.md)) |
 | [`frame_site`](@ref) | `SITELONG/SITELAT/SITEELEV`, `OBSGEO-L/B/H`, `LONG-OBS/LAT-OBS/ALT-OBS` |
 | [`frame_gain`](@ref) | `EGAIN` (N.I.N.A. writes the gain *setting* into `GAIN`) |
 | [`frame_saturation`](@ref) | `SATURATE`, `DATAMAX` |

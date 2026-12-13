@@ -117,15 +117,25 @@ function _fits_datetime(s::AbstractString)
 end
 
 """
-    frame_time(h) -> (time::DateTime, source::Symbol), or nothing
+    frame_time(h; correction=nothing) -> (time::DateTime, source::Symbol), or nothing
 
 Mid-exposure UTC time: `DATE-AVG` (`:date_avg`), else `MJD-AVG` (`:mjd_avg`), else `DATE-OBS` (or
 `MJD-OBS`) plus half of `EXPTIME`/`EXPOSURE` (`:date_obs_half_exptime`). The header times are only
 as good as the camera software's clock and its knowledge of the shutter/readout timing: for CMOS
 rolling shutters and for software-timed exposures the true mid-exposure time can differ by tens of
 milliseconds or more. Check the timing of each camera before trusting astrometry of fast movers.
+
+`correction` ([`TimingCorrection`](@ref), seconds, or a function of the header returning either)
+is added to the header time; see [`timing_check`](@ref). A function serves per-frame
+corrections, e.g. `h -> delays[header_value(h, "FILENAME")]`.
 """
-function frame_time(h)
+function frame_time(h; correction=nothing)
+    r = _frame_time(h)
+    r === nothing && return nothing
+    (apply_timing(r[1], _resolve_correction(correction, h)), r[2])
+end
+
+function _frame_time(h)
     v = header_value(h, "DATE-AVG")
     if v isa AbstractString
         t = _fits_datetime(v)
@@ -197,15 +207,18 @@ Saturation level from `SATURATE`, else `DATAMAX`.
 frame_saturation(h) = something(_header_number(h, "SATURATE"), _header_number(h, "DATAMAX"), Some(nothing))
 
 """
-    frame_info(h) -> NamedTuple
+    frame_info(h; correction=nothing) -> NamedTuple
 
-All header metadata at once: `pointing`, `scale`, `time`, `time_source`, `exptime`, `site`, `gain`,
-`saturation`, `filter`, `object`, `nx`, `ny` (missing items are `nothing`).
+All header metadata at once: `pointing`, `scale`, `time`, `time_source`, `time_correction` (s,
+applied to `time`), `exptime`, `site`, `gain`, `saturation`, `filter`, `object`, `nx`, `ny`
+(missing items are `nothing`). `correction` as in [`frame_time`](@ref).
 """
-function frame_info(h)
-    ft = frame_time(h)
+function frame_info(h; correction=nothing)
+    c = _resolve_correction(correction, h)
+    ft = frame_time(h; correction=c)
     (; pointing=frame_pointing(h), scale=frame_scale(h),
        time=ft === nothing ? nothing : ft[1], time_source=ft === nothing ? nothing : ft[2],
+       time_correction=timing_offset(c),
        exptime=something(_header_number(h, "EXPTIME"), _header_number(h, "EXPOSURE"), Some(nothing)),
        site=frame_site(h), gain=frame_gain(h), saturation=frame_saturation(h),
        filter=header_value(h, "FILTER"), object=header_value(h, "OBJECT"),

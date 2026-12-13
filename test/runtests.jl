@@ -352,6 +352,56 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         @test frame_scale(Dict{String,Any}()) === nothing && frame_pointing(Dict{String,Any}()) === nothing
     end
 
+    @testset "timing corrections and timing check" begin
+        tc = TimingCorrection(82.0; sigma=11.0, note="test")
+        @test tc.offset == 82.0 && tc.sigma == 11.0 && occursin("+82.000 s", sprint(show, tc))
+        @test_throws ArgumentError TimingCorrection(1.0; sigma=-1)
+        t = DateTime(2026, 12, 10, 21, 0, 0)
+        @test apply_timing(t, tc) == t + Second(82) && apply_timing(t, -0.5) == t - Millisecond(500)
+        @test apply_timing(t, nothing) == t && timing_offset(nothing) == 0 && timing_offset(tc) == 82
+        h = Dict{String,Any}("DATE-OBS" => "2026-12-10T21:00:00", "EXPTIME" => 120.0, "FILENAME" => "a.fits")
+        @test frame_time(h; correction=tc)[1] == t + Second(60 + 82)
+        @test frame_time(h; correction=10)[1] == t + Second(70)
+        delays = Dict("a.fits" => 49.5)
+        @test frame_time(h; correction=hh -> delays[header_value(hh, "FILENAME")])[1] == t + Millisecond(109_500)
+        fi = frame_info(h; correction=tc)
+        @test fi.time == t + Second(142) && fi.time_correction == 82.0 && frame_info(h).time_correction == 0.0
+        @test frame_time_from_mtime(datetime2unix(t) + 123.6, 120.0; latency=3.6) == t + Second(60)
+        f = joinpath(mktempdir(), "x"); touch(f)
+        @test abs(frame_time_from_mtime(f, 0.0) - Dates.unix2datetime(mtime(f))) <= Millisecond(1)
+
+        # synthetic: 30 positions of an object at 40″/h with header times 75 s too early
+        rng = MersenneTwister(7)
+        n, dt = 30, 75.0
+        v = (-36.0 / 3600, 17.0 / 3600)                       # ″/s
+        ra_e = 60.0 .+ (0:n-1) .* (v[1] * 60 / 3600 / cosd(22.0))
+        dec_e = 22.0 .+ (0:n-1) .* (v[2] * 60 / 3600)
+        ra = ra_e .+ (v[1] * dt .+ 0.2 .* randn(rng, n)) ./ 3600 ./ cosd.(dec_e)
+        dec = dec_e .+ (v[2] * dt .+ 0.2 .* randn(rng, n)) ./ 3600
+        r = timing_check(ra, dec, ra_e, dec_e, v)
+        @test abs(r.dt - dt) < 3 * r.sigma_dt && r.sigma_dt < 10 && r.n == n
+        @test abs(r.cross_mean) < 3 * r.cross_sigma && 0.1 < r.cross_rms < 0.3
+        @test r.correction isa TimingCorrection && r.correction.offset == r.dt
+        @test all(isapprox.(r.along ./ r.speed, r.dt_frame))
+        # an outlier is clipped; RA wrap at 0h; given sigma
+        ra2 = copy(ra); ra2[5] += 5 / 3600
+        @test !timing_check(ra2, dec, ra_e, dec_e, v).used[5]
+        rw = timing_check(mod.(ra .- 60, 360), dec, mod.(ra_e .- 60, 360), dec_e, v; sigma=0.2)
+        @test rw.dt ≈ r.dt atol = 1e-6
+        @test rw.sigma_dt ≈ 0.2 / hypot(v...) / sqrt(n) rtol = 0.5
+        # bias and Δt separate with two speeds
+        v2 = (2 .* v[1], 2 .* v[2])
+        rates = [isodd(i) ? v : v2 for i in 1:n]
+        oa = [(isodd(i) ? 1 : 2) * hypot(v...) * dt + 0.3 for i in 1:n]   # along-track O−C, ″
+        u = v ./ hypot(v...)
+        rb = timing_check(60.0 .+ oa .* u[1] ./ 3600 ./ cosd(22.0), 22.0 .+ oa .* u[2] ./ 3600, fill(60.0, n),
+                          fill(22.0, n), rates; fit_bias=true, sigma=0.01)
+        @test rb.dt ≈ dt rtol = 1e-3
+        @test rb.bias ≈ 0.3 atol = 1e-3
+        @test_throws ArgumentError timing_check(ra, dec, ra_e, dec_e, (0.0, 0.0))
+        @test_throws DimensionMismatch timing_check(ra, dec[1:end-1], ra_e, dec_e, v)
+    end
+
     @testset "FITS file (FITSIO extension)" begin
         @test_throws ErrorException readfits("nonexistent.fits")   # before `using FITSIO`
         @eval using FITSIO
