@@ -140,6 +140,7 @@ end
 function _Grid(pts, h)
     cells = Dict{Tuple{Int,Int},Vector{Int}}()
     for (i, p) in enumerate(pts)
+        (isfinite(p[1]) && isfinite(p[2])) || continue          # e.g. failed PSF fits: not in the grid
         push!(get!(cells, (floor(Int, p[1] / h), floor(Int, p[2] / h)), Int[]), i)
     end
     _Grid(h, cells, pts)
@@ -147,6 +148,7 @@ end
 
 """Nearest point of the grid within radius `r` (≤ cell size) of `p`: (index, distance) or (0, Inf)."""
 function _nearest(g::_Grid, p, r)
+    (isfinite(p[1]) && isfinite(p[2])) || return (0, Inf)
     cx, cy = floor(Int, p[1] / g.h), floor(Int, p[2] / g.h)
     best, dbest = 0, Inf
     for i in cx-1:cx+1, j in cy-1:cy+1
@@ -425,6 +427,9 @@ Indices into `m.pairs` of matched stars suitable as astrometric references:
 - isolation: no other source and no other Gaia star (from all of `stars`, placed with the plate)
   within `isolation × fwhm` pixels; Gaia neighbours fainter by more than `blend_dmag` magnitudes
   are ignored. Blended groups are excluded because group fitting is not implemented.
+
+Sources with non-finite positions (failed PSF fits) are never references and take no part in the
+isolation test.
 """
 function select_reference(m::PlateMatch, dets, stars; fwhm::Real, isolation::Real=3.0, blend_dmag::Real=5.0,
                           min_params::Integer=5, ruwe_max::Real=1.4)
@@ -438,6 +443,7 @@ function select_reference(m::PlateMatch, dets, stars; fwhm::Real, isolation::Rea
     for (k, (i, j)) in enumerate(m.pairs)
         d, s = dets[i], stars[j]
         hasproperty(d, :status) && d.status != :ok && continue
+        all(isfinite, xy[i]) || continue
         hasproperty(d, :saturated) && d.saturated && continue
         hasproperty(d, :edge) && d.edge && continue
         np = _star_nparams(s)
@@ -454,6 +460,7 @@ function select_reference(m::PlateMatch, dets, stars; fwhm::Real, isolation::Rea
 end
 
 function _has_neighbour(g::_Grid, p, self, r; mags=nothing, mag=0.0, dmag=Inf)
+    (isfinite(p[1]) && isfinite(p[2])) || return false
     cx, cy = floor(Int, p[1] / g.h), floor(Int, p[2] / g.h)
     for i in cx-1:cx+1, j in cy-1:cy+1
         idx = get(g.cells, (i, j), nothing)

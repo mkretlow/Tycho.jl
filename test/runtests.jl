@@ -588,6 +588,14 @@ masdiff(a, b, dec) = ((a.ra - b.ra) * cosd(dec) * 3.6e6, (a.dec - b.dec) * 3.6e6
         @test_throws ArgumentError fit_plate(m, dets, pos; floor=:ml)
         @test_throws ArgumentError fit_plate(m, dets, pos; terms=(:dcr,))           # needs time and site
         @test_throws ArgumentError fit_plate(m, dets, pos; models=(:sextic,))
+        # failed PSF fits (NaN positions) among the sources: no error, never references
+        bad = first.(m.pairs[1:7])
+        detsnan = [k in bad ? merge(dets[k], (x=NaN, y=NaN, status=:failed)) : dets[k] for k in eachindex(dets)]
+        soln = fit_plate(m, detsnan, pos)
+        @test !any(k -> first(m.pairs[k]) in bad, soln.refs)
+        @test sel(soln) == sel(sol) && length(soln.refs) >= length(sol.refs) - 7 - 3
+        @test maximum(abs.(soln.coef[1:3] .- sol.coef[1:3])) < 0.05
+        @test !any(k -> first(m.pairs[k]) in bad, select_reference(m, detsnan, pos; fwhm=4.0))
 
         # radial distortion: linear+radial or cubic selected
         dets, sky = makefield(radial=2e-3)
